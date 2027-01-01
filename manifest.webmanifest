@@ -6,9 +6,9 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "landscape",
-  "background_color": "#eef3f5",
-  "theme_color": "#eef3f5",
+  "orientation": "any",
+  "background_color": "#101d1a",
+  "theme_color": "#101d1a",
   "lang": "en",
   "categories": ["games", "utilities"],
   "icons": [

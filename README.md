@@ -1,8 +1,14 @@
-# Duel Atlas · v0.7.0
+# Duel Atlas · v0.7.1
 
 A mobile-first Yu-Gi-Oh! PWA with a full card archive, local deck workshop, and **Solo Duel · 2010 Lab**. The app is static HTML, CSS and ES-module JavaScript, with an offline synchronous WebAssembly rules runtime. It needs no custom backend, account, duel server, WebRTC, or multiplayer service.
 
 Live app: https://Owningturtle287.github.io/Yu-Gi-Oh-Custom-Dueling/
+
+## What changed in 0.7.1
+
+Click a card to read it alongside the board. Use **← / →** to browse visible cards in that zone, **1–9** to inspect your hand, or **Escape** to close. Click the artwork to enlarge it within the panel. A background click dismisses the panel safely.
+
+Open the **monitor icon → Layout → Desktop** or **Duel settings → Display** for an upright window. **Fit window** uses the available space. Choose 1280 × 720, 1600 × 900 or 1920 × 1080 to limit the game area on a larger monitor. These limits leave your system resolution unchanged. Larger reading text and reduced effects are saved on this device.
 
 ## What changed in 0.7.0
 
@@ -132,7 +138,7 @@ Release-year filters use the earliest valid API date in the chosen region, inclu
 
 ## Solo Duel · 2010 Lab
 
-**2010 card pool · modern rules · no banlist.** The arena stays landscape and rotates within the page on portrait phones. Monster and Spell/Trap slots have distinct symbols, and each duelist has a separate color and LP gauge. Tap the latest move or open the log for full details. Swipe along long hands, or use **2×** for a larger shelf. On a keyboard use **1–9** to inspect a hand card, **H** for hand size, **L** for the log and **Escape** for the duel menu.
+**2010 card pool · modern rules · no banlist.** Mobile keeps the arena in landscape on portrait phones. Desktop stays upright. Monster and Spell/Trap slots have distinct symbols, and each duelist has a separate color and LP gauge. Tap the latest move or open the log for full details. Swipe along long hands, or use **2×** for a larger shelf. On a keyboard use **1–9** to inspect a hand card, **H** for hand size, **L** for the log and **Escape** for the duel menu.
 
 **Your deck / AI deck** can use saved decks, random cards or cards from a dated set. Eligibility includes the TCG cutoff through December 31, 2010, monster race, attribute, subtype and Spell/Trap switches. Balanced generation reserves starters and checks recognized summon routes. True random applies fewer curve constraints. Both respect hard filters and copy limits. Saved AI decks play as authored unless you request a resize. Preview changes before starting. AI set supplements stay within the selected filters.
 

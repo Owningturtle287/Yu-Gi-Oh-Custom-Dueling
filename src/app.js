@@ -1,3 +1,4 @@
+import {installDisplay} from './display.js';
 import {compass} from './duel/arena-art.js';
 import {loadSoloCatalog,reconcilePool} from './duel/solo-catalog.js';
 import {radioGroup,permissionGroup,choicePanels,choices,mountChoices,radioValue,paintChoices} from './menu-controls.js';
@@ -17,6 +18,7 @@ import {ATTRIBUTES,MONSTER_TYPES,SUBTYPES,SPELL_TRAP_TYPES} from './card-filters
 const $ = (selector, root = document) => root.querySelector(selector);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 const main = $('#main'), modal = $('#modal');
+const display=installDisplay(window,document,toast);
 const state = { route: 'home', cards: [], cardIndex: new Map(), cardStatus: 'loading', source: '', cardError: '', cacheWarning: false, filters: { query: '', category: 'All', attribute: '', race: '', subtype: '', mechanic: '', spellTrapType: '', sort: 'az' }, filtered: [], yearHighlights: new Map(), decks: [], draft: createDeck(), section: 'main', dirty: false, storageError: '', storageWarning:'' };
 let cache;
 try {
@@ -69,9 +71,15 @@ function toast(message, error = false) {
   toastTimer = setTimeout(() => element.hidden = true, error ? 6500 : 3500);
 }
 function showDialog(content, className = '') {
+  const reader=className==='duel-card-viewer'&&typeof modal.show==='function';
   if (!modal.open) previousFocus = document.activeElement;
+  if(modal.open&&reader!==(modal.dataset.reader==='true'))modal.close();
+  modal.dataset.reader=String(reader);
   modal.innerHTML = `<div class="dialog-body ${className}">${content}</div>`;
-  if (!modal.open) modal.showModal();
+  if (!modal.open){
+    if(reader)modal.show();else modal.showModal();
+  }
+  if(reader)modal.querySelector('.reader-scroll')?.focus({preventScroll:true});
 }
 function dialogHeader(title) { return `<div class="dialog-header"><h2 id="dialog-title">${title}</h2><button class="icon-button" data-action="close" aria-label="Close dialog">${icon('close')}</button></div>`; }
 function closeDialog() { modal.close(); detailCard = null; previousFocus?.isConnected && previousFocus.focus({ preventScroll: true }); }
@@ -120,11 +128,11 @@ function renderHome() {
   homeShowcase?.destroy();
   const archiveStatus = state.cardStatus === 'ready' ? `${state.cards.length.toLocaleString()} cards ${state.source === 'api' ? 'in your archive' : 'available from cache'}` : state.cardStatus === 'loading' ? 'Classic cards ready for Solo' : 'Archive unavailable · open to retry';
   main.innerHTML = `<section class="screen home" aria-label="Home">
-    <div class="home-hero card-showcase" aria-label="Classic card artwork"><h1 class="sr-only">Duel Atlas</h1><div class="showcase-fallback" aria-hidden="true"><img src="./assets/emblem.svg" alt=""></div><img class="showcase-image" alt=""><img class="showcase-image" alt=""><div class="showcase-shade"></div><div class="showcase-top"><span class="eyebrow">THE DUELIST’S GALLERY</span><span class="showcase-edition">1996 — ${ERA_YEAR}</span></div><div class="showcase-bottom"><div><span class="showcase-type">A WORLD OF DUELS</span><strong class="showcase-name">Duel Atlas</strong></div><div class="showcase-controls"><button type="button" data-showcase-pause aria-label="Pause artwork slideshow">Ⅱ</button><button type="button" data-showcase-next aria-label="Next card artwork">→</button></div></div></div>
+    <div class="home-hero card-showcase" aria-label="Classic card artwork"><h1 class="sr-only">Duel Atlas</h1><div class="showcase-fallback" aria-hidden="true"><img src="./assets/emblem.svg" alt=""></div><img class="showcase-image" alt=""><img class="showcase-image" alt=""><div class="showcase-shade"></div><div class="showcase-top"><span class="eyebrow">THE DUELIST’S GALLERY</span><span class="showcase-edition">1996 — ${ERA_YEAR}</span></div><div class="showcase-bottom"><div><span class="showcase-type">A WORLD OF DUELS</span><strong class="showcase-name">Duel Atlas</strong></div><div class="showcase-controls"><button type="button" data-showcase-pause aria-label="Pause artwork slideshow">${icon('pause')}</button><button type="button" data-showcase-next aria-label="Next card artwork">→</button></div></div></div>
     <div class="home-paths"><div class="home-status"><span class="status-dot"></span><span>${escape(archiveStatus)}<small>${state.decks.length} saved deck${state.decks.length === 1 ? '' : 's'}</small></span></div><div class="section-label"><span>CHOOSE YOUR PATH</span><span>THROUGH ${ERA_YEAR}</span></div><div class="home-grid">
-      <button class="launch-card solo-launch-card" data-route="solo">${icon('solo')}<span class="arrow" aria-hidden="true">↗</span><span class="soon-label">PLAY SOLO</span><strong>Enter the arena</strong><small>2010 card pool · Modern rules</small><span class="arena-preview" aria-hidden="true">${compass}</span></button>
-      <button class="launch-card archive-launch" data-route="archive">${icon('archive')}<span class="arrow" aria-hidden="true">↗</span><strong>Card Archive</strong><small>Find your next ace</small></button>
-      <button class="launch-card" data-route="decks">${icon('deck')}<span class="arrow" aria-hidden="true">↗</span><strong>Deck Builder</strong><small>Craft your strategy</small><span class="home-deck-fan" aria-hidden="true"><i></i><i></i><i></i></span></button>
+      <button class="launch-card solo-launch-card" data-route="solo">${icon('solo')}<span class="arrow" aria-hidden="true">${icon('open')}</span><span class="soon-label">PLAY SOLO</span><strong>Enter the arena</strong><small>2010 card pool · Modern rules</small><span class="arena-preview" aria-hidden="true">${compass}</span></button>
+      <button class="launch-card archive-launch" data-route="archive">${icon('archive')}<span class="arrow" aria-hidden="true">${icon('open')}</span><strong>Card Archive</strong><small>Search cards and effects</small></button>
+      <button class="launch-card" data-route="decks">${icon('deck')}<span class="arrow" aria-hidden="true">${icon('open')}</span><strong>Deck Builder</strong><small>Create and edit decks</small><span class="home-deck-fan" aria-hidden="true"><i></i><i></i><i></i></span></button>
       <button class="launch-card coming" data-route="multiplayer">${icon('people')}<strong>Multiplayer</strong><span class="soon-label">COMING SOON</span></button>
     </div></div>
   </section>`;
@@ -507,18 +515,29 @@ let installPrompt;
 window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); installPrompt = event; });
 window.addEventListener('appinstalled', () => { installPrompt = null; toast('Duel Atlas added to your home screen.'); });
 function showMenu() {
-  showDialog(`${dialogHeader('Duel Atlas')}<p>Duel Atlas · v${VERSION}<br>Your cards. Your decks. Your next duel.</p><button class="menu-item" data-action="install">${icon('backup')}<span>Install on your phone<small>Add Duel Atlas to your home screen</small></span></button><button class="menu-item" data-action="settings">${icon('filter')}<span>App settings<small>Card display and archive refresh</small></span></button><button class="menu-item" data-action="about">${icon('info')}<span>About this release<small>Scope, card data, and credits</small></span></button><button class="menu-item" data-route="solo">${icon('solo')}<span>Solo Duel<small>Playable ${ERA_YEAR} Lab · local AI</small></span></button>`, 'menu-body');
+  showDialog(`${dialogHeader('Duel Atlas')}<p>Duel Atlas · v${VERSION}<br>Card archive and Solo Duel</p><button class="menu-item" data-action="install">${icon('backup')}<span>Install Duel Atlas<small>Use the app offline</small></span></button><button class="menu-item" data-action="settings">${icon('filter')}<span>App settings<small>Layout, text size and offline data</small></span></button><button class="menu-item" data-action="about">${icon('info')}<span>About this release<small>Scope, card data, and credits</small></span></button><button class="menu-item" data-route="solo">${icon('solo')}<span>Solo Duel<small>${ERA_YEAR} card pool · local AI</small></span></button>`, 'menu-body');
 }
 function showInstall() {
   const installed = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  showDialog(`${dialogHeader('Take your workshop with you')}<p>${installed ? 'Duel Atlas is already running as an installed app.' : 'Open the hosted app in your phone’s browser to add it to your home screen.'}</p><div class="help-note install-instructions"><div><strong>iPhone / iPad · Safari</strong><br>Tap Share, then Add to Home Screen.</div><div><strong>Android · Chrome</strong><br>Open the browser menu, then Install app or Add to Home screen.</div></div><p>Once you’ve opened the archive online, cached card data and saved decks work offline. Card images become available offline as you view them.</p><div class="dialog-actions">${installPrompt ? '<button class="primary" id="install-now">Install Duel Atlas</button>' : ''}<button data-action="close">Got it</button></div>`, 'install-body');
+  showDialog(`${dialogHeader('Install Duel Atlas')}<p>${installed ? 'Duel Atlas is already running as an installed app.' : 'Install from your browser to launch the game in its own window.'}</p><div class="help-note install-instructions"><div><strong>Desktop</strong><br>Look for Install in your browser’s address bar or app menu.</div><div><strong>iPhone / iPad · Safari</strong><br>Tap Share, then Add to Home Screen.</div><div><strong>Android · Chrome</strong><br>Open the browser menu, then Install app or Add to Home screen.</div></div><p>Once you’ve opened the archive online, cached card data and saved decks work offline. Card images become available offline as you view them.</p><div class="dialog-actions">${installPrompt ? '<button class="primary" id="install-now">Install Duel Atlas</button>' : ''}<button data-action="close">Got it</button></div>`, 'install-body');
   if ($('#install-now')) $('#install-now').onclick = async () => { await installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; showInstall(); };
 }
-function showSettings() {
-  showDialog(`${dialogHeader('App settings')}<section class="settings-card"><h3>On this device</h3><p>${state.decks.length} saved decks · archive refreshes daily</p><button data-action="refresh-settings">Refresh archive</button><button data-action="repair-pack">Repair offline Solo pack</button><button data-action="backup-all">Back up all decks</button></section>${state.storageWarning?`<p class="inline-error">${escape(state.storageWarning)}</p>`:''}${state.storageError ? '<p class="inline-error">Browser storage could not be read. Back up the saved data before fixing or clearing it in browser settings.</p>' : ''}<button data-action="close">Done</button>`, 'settings-body');
+function showSettings(inDuel=false) {
+  const storage=`<section class="settings-card">
+    <h3>Cards &amp; storage</h3><p>${state.decks.length} saved deck${state.decks.length===1?'':'s'} · Daily archive refresh</p>
+    <button data-action="refresh-settings">Refresh archive</button>
+    <button data-action="repair-pack">Repair offline Solo pack</button>
+    <button data-action="backup-all">Back up all decks</button>
+    ${state.storageWarning?`<p class="inline-error">${escape(state.storageWarning)}</p>`:''}
+    ${state.storageError?'<p class="inline-error">Storage unavailable. Back up your data before clearing the browser.</p>':''}
+  </section>`;
+  showDialog(`${dialogHeader(inDuel?'Display settings':'App settings')}
+    <div class="settings-scroll">${display.controls()}${inDuel?'':storage}</div>
+    <div class="dialog-actions"><button class="primary" data-action="${inDuel?'duel-settings':'close'}">${inDuel?'Back to duel settings':'Done'}</button></div>`,'settings-body');
+  display.bind();
 }
 function showAbout() {
-  showDialog(`${dialogHeader('About Duel Atlas')}<span class="pill gold">v${VERSION} · FUNCTIONALITY TEST</span><p>Explore the full archive, build local decks and play Solo with the supported ${ERA_YEAR} TCG pool. Multiplayer is coming later.</p><p>Solo uses current card text and modern turn rules. Open Solo → Rules & cards for supported cards and limits.</p><p>Data and official card art: <a href="https://ygoprodeck.com/api-guide/" target="_blank" rel="noopener noreferrer">YGOPRODeck</a>. An independent fan app, unaffiliated with Konami. Card names and images belong to their rights holders; Duel Atlas branding is original.</p><p>Rules powered by <a href="https://github.com/n1xx1/ocgcore-wasm">ocgcore-wasm</a>, <a href="https://github.com/edo9300/ygopro-core">EDOPro</a> and <a href="https://github.com/ProjectIgnis/CardScripts">Project Ignis</a>. <a href="./assets/rules/THIRD_PARTY_NOTICES.md">Licenses & source</a>.</p><button data-action="close">Done</button>`, 'about-body');
+  showDialog(`${dialogHeader('About Duel Atlas')}<span class="pill gold">v${VERSION} · SOLO LAB</span><p>Explore the full archive, build local decks and play Solo with the supported ${ERA_YEAR} TCG pool. Multiplayer is coming later.</p><p>Solo uses current card text and modern turn rules. Open Solo → Rules & cards for supported cards and limits.</p><p>Data and official card art: <a href="https://ygoprodeck.com/api-guide/" target="_blank" rel="noopener noreferrer">YGOPRODeck</a>. An independent fan app, unaffiliated with Konami. Card names and images belong to their rights holders; Duel Atlas branding is original.</p><p>Rules powered by <a href="https://github.com/n1xx1/ocgcore-wasm">ocgcore-wasm</a>, <a href="https://github.com/edo9300/ygopro-core">EDOPro</a> and <a href="https://github.com/ProjectIgnis/CardScripts">Project Ignis</a>. <a href="./assets/rules/THIRD_PARTY_NOTICES.md">Licenses & source</a>.</p><button data-action="close">Done</button>`, 'about-body');
 }
 
 const actions = {
@@ -542,7 +561,9 @@ const actions = {
  'app-info':showMenu, rules: showRules, backups: showBackups, 'deck-options': showDeckOptions, 'deck-view-filters':showDeckViewFilters, 'find-cards': () => { navigate('decks'); $('#card-search').focus({ preventScroll: true }); },
  'export-json': () => download(exportJSON(state.draft), safeFilename() + '.json'),
  'export-ydk': () => download(exportYDK(state.draft), safeFilename() + '.ydk', 'text/plain'),
- import: () => $('#import-file').click(), install: showInstall, settings: showSettings, about: showAbout,
+ import: () => $('#import-file').click(), install: showInstall, settings: ()=>showSettings(), about: showAbout,
+ 'display-duel':()=>showSettings(true),'duel-settings':()=>solo.duelMenu(),
+ fullscreen:()=>display.fullscreen(),
  'repair-pack':async()=>{
    const worker=(await navigator.serviceWorker?.getRegistration())?.active;
    if(!worker){toast('Offline installation unavailable. Reconnect and reload the game.',true);return;}
@@ -582,6 +603,7 @@ main.addEventListener('change', event => {
   if (id !== state.draft.id) openDeck(id);
 });
 $('#app-menu').onclick = showMenu;
+$('#display-shortcut')?.addEventListener('click',()=>showSettings());
 $('#import-file').onchange = event => handleImport(event.target.files[0]);
 window.addEventListener('hashchange', () => { const route = location.hash.slice(1); if (route !== state.route) navigate(route); });
 window.addEventListener('beforeunload', event => { solo.persistRecovery();if (state.dirty||solo.hasLiveMatch()) { event.preventDefault(); event.returnValue = ''; } });

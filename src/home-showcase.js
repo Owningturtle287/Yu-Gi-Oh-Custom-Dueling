@@ -1,3 +1,4 @@
+import {icon} from './icons.js';
 export const SHOWCASE_CARDS=[
   ['blue-eyes','Blue-Eyes White Dragon','LIGHT · DRAGON'],
   ['dark-magician','Dark Magician','DARK · SPELLCASTER'],
@@ -9,13 +10,13 @@ export const SHOWCASE_CARDS=[
 /* Decode before replacing a layer: slow or missing art never clears the current frame. */
 export function createShowcase(root,{ImageClass=root.ownerDocument.defaultView.Image,clock=root.ownerDocument.defaultView,media=root.ownerDocument.defaultView.matchMedia('(prefers-reduced-motion: reduce)'),document:doc=root.ownerDocument,delay=6500}={}){
   const layers=[...root.querySelectorAll('.showcase-image')],pause=root.querySelector('[data-showcase-pause]'),next=root.querySelector('[data-showcase-next]');
-  let destroyed=false,timer,index=-1,active=1,busy=false,paused=media.matches;
+  let destroyed=false,timer,index=-1,active=1,busy=false,paused=media.matches||doc.documentElement?.dataset.motion==='reduced';
   const failed=new Set(),images=new Map();
   const load=i=>{
     if(!images.has(i))images.set(i,new Promise((resolve,reject)=>{const img=new ImageClass();img.onload=()=>Promise.resolve(img.decode?.()).then(()=>resolve(img.src),reject);img.onerror=reject;img.src=`./assets/menu-art/${SHOWCASE_CARDS[i][0]}.jpg`;}));
     return images.get(i);
   };
-  const updatePause=()=>{pause.textContent=paused?'▶':'Ⅱ';pause.setAttribute('aria-label',paused?'Play artwork slideshow':'Pause artwork slideshow');pause.setAttribute('aria-pressed',String(paused));root.dataset.paused=String(paused);};
+  const updatePause=()=>{pause.innerHTML=icon(paused?'play':'pause');pause.setAttribute('aria-label',paused?'Play artwork slideshow':'Pause artwork slideshow');pause.setAttribute('aria-pressed',String(paused));root.dataset.paused=String(paused);};
   const schedule=()=>{clock.clearTimeout(timer);if(!destroyed&&!paused&&!doc.hidden&&failed.size<SHOWCASE_CARDS.length-1)timer=clock.setTimeout(advance,delay);};
   async function advance(){
     if(destroyed||busy)return;busy=true;clock.clearTimeout(timer);
@@ -33,7 +34,7 @@ export function createShowcase(root,{ImageClass=root.ownerDocument.defaultView.I
   }
   pause.onclick=()=>{paused=!paused;updatePause();schedule();};next.onclick=advance;
   const visibility=()=>{if(doc.hidden)clock.clearTimeout(timer);else schedule();};
-  const motion=()=>{paused=media.matches;updatePause();schedule();};
-  doc.addEventListener('visibilitychange',visibility);media.addEventListener?.('change',motion);updatePause();advance();
-  return {destroy(){destroyed=true;clock.clearTimeout(timer);doc.removeEventListener('visibilitychange',visibility);media.removeEventListener?.('change',motion);pause.onclick=next.onclick=null;},next:advance};
+  const motion=()=>{paused=media.matches||doc.documentElement?.dataset.motion==='reduced';updatePause();schedule();};
+  doc.addEventListener('displaychange',motion);doc.addEventListener('visibilitychange',visibility);media.addEventListener?.('change',motion);updatePause();advance();
+  return {destroy(){destroyed=true;clock.clearTimeout(timer);doc.removeEventListener('displaychange',motion);doc.removeEventListener('visibilitychange',visibility);media.removeEventListener?.('change',motion);pause.onclick=next.onclick=null;},next:advance};
 }

@@ -58,8 +58,15 @@ try{
   await page.locator(`${form} .choice-nav:visible,${form} .choice-pane:visible`).evaluateAll(nodes=>nodes.forEach(n=>n.scrollTop=0));
  }
  async function fittedShell(){
-  const fit=await page.locator('.app-shell').evaluate(shell=>{const r=shell.getBoundingClientRect();return {left:r.left,top:r.top,width:r.width,height:r.height,logicalWidth:shell.clientWidth,logicalHeight:shell.clientHeight,viewportWidth:innerWidth,viewportHeight:innerHeight};});
-  for(const [actual,expected] of [[fit.left,0],[fit.top,0],[fit.width,fit.viewportWidth],[fit.height,fit.viewportHeight],[fit.logicalWidth,Math.max(fit.viewportWidth,fit.viewportHeight)],[fit.logicalHeight,Math.min(fit.viewportWidth,fit.viewportHeight)]])assert.ok(Math.abs(actual-expected)<2,JSON.stringify(fit));
+  await page.waitForFunction(()=>{
+    const root=document.documentElement;
+    if(!root.dataset.display)return true; // Static first paint, before the module loads.
+    const desktop=matchMedia('(pointer:fine)').matches&&innerWidth>=700&&innerHeight>=530;
+    return (root.dataset.display==='desktop')===desktop&&(!desktop||
+      root.style.getPropertyValue('--desk-width')===innerWidth+'px'&&root.style.getPropertyValue('--desk-height')===innerHeight+'px');
+  });
+  const fit=await page.locator('.app-shell').evaluate(shell=>{const r=shell.getBoundingClientRect();return {upright:document.documentElement.dataset.display==='desktop',left:r.left,top:r.top,width:r.width,height:r.height,logicalWidth:shell.clientWidth,logicalHeight:shell.clientHeight,viewportWidth:innerWidth,viewportHeight:innerHeight};});
+  for(const [actual,expected] of [[fit.left,0],[fit.top,0],[fit.width,fit.viewportWidth],[fit.height,fit.viewportHeight],[fit.logicalWidth,fit.upright?fit.viewportWidth:Math.max(fit.viewportWidth,fit.viewportHeight)],[fit.logicalHeight,fit.upright?fit.viewportHeight:Math.min(fit.viewportWidth,fit.viewportHeight)]])assert.ok(Math.abs(actual-expected)<2,JSON.stringify(fit));
  }
  async function capture(name){await page.locator('#modal img').evaluateAll(nodes=>Promise.all(nodes.map(img=>img.decode().catch(()=>{}))));await page.screenshot({path:`${output}/${name}.png`});}
  for(const [width,height] of [[844,390],[667,375],[568,320],[740,360],[390,844],[320,568],[1280,720],[1024,768]]){
@@ -81,6 +88,8 @@ try{
   await visibleControls('.home button,.bottom-nav button,#app-menu');await page.waitForSelector('.card-showcase.has-art');await page.waitForTimeout(1700);await capture(`home-${width}x${height}`);
   await page.locator('[data-showcase-pause]').click();assert.equal(await page.locator('[data-showcase-pause]').getAttribute('aria-pressed'),'true');
   await page.locator('[data-showcase-next]').click();await page.waitForFunction(()=>document.querySelector('.card-showcase').dataset.card==='dark-magician');await page.waitForTimeout(1700);await capture(`home-next-${width}x${height}`);
+  await page.locator('#display-shortcut').click();await visibleControls('.settings-body .dialog-header h2,.settings-body .dialog-header button,.settings-body .dialog-actions button');
+  await capture(`display-${width}x${height}`);await page.locator('.settings-body .dialog-actions button').click();
   await page.locator('.bottom-nav [data-route="archive"]').click();
   await page.locator('.archive-screen .card-tile').first().waitFor();await fittedShell();
   assert.equal(await page.locator('.topbar').isVisible(),false,'Archive removes the app header');
@@ -205,6 +214,7 @@ try{
     await visibleControls('.duel-choice-footer button');await capture(`${card.replaceAll(' ','-')}-${width}x${height}`);
     await page.locator('.duel-choice-footer button[data-choice-tone="teal"]').click();await page.waitForFunction(()=>!window.layoutRig.getMatch().choice);
     await page.locator('[data-duel="duel-menu"]').click();await page.locator('.duel-menu-body').waitFor();
+    assert.ok(await page.locator('.duel-menu-body .display-link').evaluate(button=>button.scrollWidth<=button.clientWidth+1),'Display label fits the pause menu');
     await capture(`pause-${width}x${height}`);await visibleControls('.duel-menu-body button,.duel-menu-body select');
     await page.locator('.duel-menu-body .primary[data-action="close"]').click();
     await page.evaluate(()=>window.layoutRig.destroy());
@@ -238,7 +248,7 @@ try{
   const levelSource=await page.evaluate(()=>window.layoutRig.getMatch().players[0].monsters.find(c=>c?.card.name==='Armed Dragon LV5').uid);
   await page.locator(`[data-duel-card="${levelSource}"]`).click();await page.locator('.duel-summon-note').waitFor();
   assert.match(await page.locator('.duel-summon-note').textContent(),/End Phase effect/);await visibleControls('.duel-card-viewer button');await capture(`level-up-timing-${width}x${height}`);
-  await page.locator('.dialog-header [data-action="close"]').click();assert.equal(await page.locator('[data-duel="end"]').textContent(),'End Phase');await page.locator('[data-duel="end"]').click();
+  await page.locator('.duel-card-viewer .read-close').click();assert.equal(await page.locator('[data-duel="end"]').textContent(),'End Phase');await page.locator('[data-duel="end"]').click();
   await page.locator('.duel-response-body').waitFor();assert.match(await page.locator('.duel-response-description').textContent(),/^During the End Phase/);await visibleControls('.duel-response-body button');await capture(`level-up-trigger-${width}x${height}`);
   await page.locator('[data-duel="response-activate"]').click();await page.locator('.duel-choice-card').filter({hasText:'Armed Dragon LV7'}).click();
   await page.locator('.duel-arena[data-moving="false"]').waitFor();await page.locator('.duel-choice-footer [data-choice-tone="teal"]:enabled').click();
@@ -279,8 +289,14 @@ try{
   });
   await page.locator('.duel-counter-badge').waitFor();await page.locator('.duel-arena[data-moving="false"]').waitFor();assert.equal(await page.locator('.duel-counter-badge').getAttribute('title'),'1 A-Counter');
   await visibleControls('.duel-counter-badge,.duel-controls button');await capture(`alien-counter-${width}x${height}`);
-  await page.locator('.duel-zone:has(.duel-counter-badge)').click();assert.equal(await page.locator('.duel-counter-description').textContent(),'1 A-Counter');await visibleControls('.duel-card-viewer button');assert.ok(await page.locator('.duel-inspect-visual .card-battle-stats').count());await visibleControls('.duel-card-viewer .card-publication');await capture(`counter-inspection-${width}x${height}`);
-  await page.locator('.dialog-header [data-action="close"]').click();await page.evaluate(()=>window.layoutRig.destroy());
+  await page.locator('.duel-zone:has(.duel-counter-badge)').click();assert.equal(await page.locator('.duel-counter-description').textContent(),'1 A-Counter');await visibleControls('.duel-card-viewer button');assert.ok(await page.locator('.duel-inspect-visual .card-battle-stats').count());await capture(`counter-inspection-${width}x${height}`);
+  const releasePanel=page.locator('.duel-card-viewer .reader-print');
+  await releasePanel.locator(':scope > summary').click();
+  await releasePanel.locator('.card-publication').scrollIntoViewIfNeeded();
+  await visibleControls('.duel-card-viewer .card-publication');
+  assert.match(await releasePanel.locator('.card-release-date').innerText(),/TCG.*\d{4}-\d{2}-\d{2}/s);
+  await visibleControls('.duel-card-viewer .read-top button,.duel-card-viewer .read-footer button');
+  await page.locator('.duel-card-viewer .read-close').click();await page.evaluate(()=>window.layoutRig.destroy());
   // A real Big Eye prompt: five visible rows, stable reads, actual native order.
   await page.evaluate(async()=>{
    const {navigate,state}=await import('/src/app.js');navigate('home');

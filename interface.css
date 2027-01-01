@@ -1,0 +1,266 @@
+/* Window fitting. The browser still owns native DPI and page zoom. */
+html[data-display=desktop] {
+  --duel-vw:calc(var(--desk-width) / 100); --duel-vh:calc(var(--desk-height) / 100);
+  --duel-safe-left:env(safe-area-inset-left); --duel-safe-right:env(safe-area-inset-right);
+  --duel-safe-top:env(safe-area-inset-top); --duel-safe-bottom:env(safe-area-inset-bottom)
+}
+html[data-display=desktop] body { background:#071311 }
+html[data-display=desktop]:not(.duel-playing) .app-shell,
+html[data-display=desktop].duel-playing #main:has(.duel-session) {
+  width:var(--desk-width); height:var(--desk-height); inset:0; margin:auto;
+  zoom:var(--desk-scale); transform:none; box-shadow:0 0 68px #0008
+}
+html[data-display=desktop].duel-playing #main:has(.duel-session) {
+  height:min(var(--desk-height),var(--desk-width)); background:#081816
+}
+html[data-display=desktop] #modal { inset:0; margin:auto; transform:none; zoom:var(--desk-scale) }
+html[data-display=desktop] #toast { top:auto; bottom:7%; transform:translateX(-50%) }
+html[data-display=desktop]:not(.duel-playing) #toast { bottom:7%; transform:translateX(-50%) }
+html[data-display=desktop] :is(#main,.dialog-body,.deck-tray,.archive-panel,.reader-scroll) { scrollbar-color:#9f935e66 transparent; scrollbar-width:thin }
+
+/* Keep the opposing hand centered between the match history and tools. */
+[data-wide=true] .duel-opponent-hand {
+  --ai-card-size:min(55px,calc(var(--ai-hand-size)*.9)); padding-inline:min(32%,350px) min(20%,210px)
+}
+[data-wide=true] .duel-opponent-card { max-width:calc((100% - 24px)/5) }
+[data-wide=true] .duel-opponent-hand .card-back-image { object-fit:cover }
+html[data-display=desktop].duel-playing { --duel-vh:calc(min(var(--desk-height),var(--desk-width)) / 100) }
+
+/* A non-blocking reader. Keep the information on one edge, away from the
+   selected card on phones. Wide tables reserve the column in their layout. */
+html.duel-playing #modal[open]:has(.duel-card-viewer) {
+  position:fixed; margin:0; inset:auto; left:var(--reader-x); top:var(--reader-y);
+  width:var(--reader-w); height:var(--reader-h); max-width:none; max-height:none; min-width:0;
+  border:1px solid #c4a363; border-radius:17px; background:#112322; color:#eee9d9;
+  box-shadow:0 16px 48px #0009,0 0 0 3px #09161588; overflow:hidden;
+  transform:translate(-50%,-50%); z-index:500; padding:0
+}
+html.duel-playing[data-duel-rotated=true] #modal[open]:has(.duel-card-viewer) { transform:translate(-50%,-50%) rotate(90deg) }
+#modal:has(.duel-card-viewer)::backdrop { background:none; backdrop-filter:none }
+html.duel-playing #modal .dialog-body.duel-card-viewer {
+  display:flex; flex-direction:column; height:100%; width:100%; gap:0; margin:0;
+  min-height:0; max-height:none; padding:0; border:0; overflow:hidden;
+  background:linear-gradient(160deg,#213b34,#102323 55%,#0c1c1f); color:#f5ecd7;
+  --reader-font:clamp(13px,calc(var(--reader-w)*.05),17px); color-scheme:dark
+}
+#modal .duel-card-viewer .read-top {
+  display:flex; align-items:center; gap:6px; padding:7px 10px 7px 14px;
+  background:#0a191d88; border-bottom:1px solid #c9ad644d; flex-shrink:0
+}
+#modal .read-place { font-size:12px; font-weight:650; letter-spacing:.04em; color:#92edd4; flex:1; line-height:1.25 }
+#modal .read-nav { display:flex; gap:6px; align-items:center; color:#e9ca8e; font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap }
+#modal .read-top button {
+  display:grid; place-items:center; width:36px; height:36px; min-height:0; min-width:0;
+  font:24px/1 system-ui,sans-serif; background:#ffffff0c; color:#ffdf9b; border:1px solid #ffffff21; padding:0; border-radius:10px
+}
+#modal .read-top button.read-close { background:#d0bc8e20; color:white }
+.read-close svg { width:18px; height:18px }
+#modal .reader-scroll { flex:1; min-height:0; padding:15px; overflow:auto; overscroll-behavior:contain; scroll-padding-block:12px }
+#modal .reader-scroll:focus { outline:none }
+#modal .reader-scroll .dialog-header { position:static; padding:0; background:none; border:0; min-height:0; margin:0 0 13px }
+#modal .reader-scroll .dialog-header h2 { font:normal calc(var(--reader-font) * 1.52)/1.15 Georgia,serif; color:#ffe5a9; display:block; height:auto; overflow-wrap:anywhere; white-space:normal }
+#modal .read-overview { display:grid; grid-template-columns:minmax(0,36%) minmax(0,1fr); gap:12px; align-items:center; margin-bottom:14px }
+#modal .read-overview .duel-inspect-visual { display:contents }
+#modal .read-overview button.duel-inspect-art {
+  position:relative; grid-column:1; grid-row:1; min-height:0; padding:0; margin:0;
+  width:100%; height:auto; max-height:none; border:0; border-radius:5px; aspect-ratio:.686;
+  cursor:zoom-in; background:#081419; box-shadow:0 3px 10px #0006; overflow:hidden
+}
+#modal .read-overview .duel-inspect-art[aria-expanded=true] { grid-column:1/-1; cursor:zoom-out; max-height:calc(var(--reader-h)*.68) }
+#modal .read-overview .duel-inspect-art :is(img,.atlas-card-fallback) { width:100%; height:100%; object-fit:contain; font-size:12px; padding:0; position:absolute; inset:0 }
+#modal .read-overview .duel-inspect-art .atlas-card-fallback { box-shadow:inset 0 0 0 2px var(--foil); padding:4px }
+#modal .read-overview .duel-inspect-meta { grid-column:2; grid-row:1; display:flex; flex-direction:column; gap:6px; min-width:0; align-items:start; overflow-wrap:anywhere }
+#modal .read-overview:has([aria-expanded=true]) .duel-inspect-meta { grid-column:1/-1; grid-row:2 }
+#modal .read-overview .duel-inspect-meta :is(strong,span) { display:block; color:#f0eddc; line-height:1.4; font-size:calc(var(--reader-font)*.88); white-space:normal }
+#modal .read-overview .duel-inspect-meta .duel-counter-description { color:#ffcf87 }
+#modal .read-overview .card-battle-stats { display:flex; grid-column:1/-1; grid-row:auto; background:#071a1a; border:1px solid #6ca99750; padding:7px; border-radius:8px; justify-content:space-evenly; gap:7px; width:100% }
+#modal .read-overview .card-battle-stats span { color:#88dccc; font-size:12px }
+#modal .read-overview .card-battle-stats b { color:#fff3d6; font-size:calc(var(--reader-font) * 1.14); font-variant-numeric:tabular-nums }
+#modal .reader-scroll .duel-inspect-options { display:block; width:100%; height:auto; max-height:none; overflow:visible }
+html.duel-playing #modal .reader-scroll .duel-inspect-description {
+  font-size:var(--reader-font); line-height:1.55; white-space:pre-line; overflow-wrap:anywhere;
+  padding:0; margin:0; min-height:0; max-height:none; width:100%; height:auto; overflow:visible; color:#ecf3ed; background:none; border:0
+}
+#modal .reader-scroll .duel-summon-note { font-size:calc(var(--reader-font)*.92); line-height:1.45; color:#a1edda; background:#3bcfa010; border-left:2px solid #65d3b7; padding:9px; margin:10px 0 0 }
+#modal .reader-print { margin-top:14px; border-top:1px solid #fae5b129; padding:11px 1px }
+#modal .reader-print summary { color:#e6cb92; font-size:13px; cursor:pointer }
+#modal .reader-print .card-publication { margin-top:8px; color:#b7cfc8; max-height:none }
+#modal .reader-print :is(.card-release-date,.card-release-date span,.card-set-details summary,.card-set-details ul) { background:none; color:#b7cfc8; font-size:12px; max-height:none }
+#modal .reader-print .card-set-details ul { position:static; width:100% }
+#modal .read-footer { flex:none; background:#0a191dd9; border-top:1px solid #d4bf7933; padding:10px; max-height:36%; overflow:auto }
+#modal .read-footer:not(:has(button)) { display:none }
+#modal .read-footer .duel-card-actions { display:flex; align-items:stretch; flex-wrap:wrap; gap:7px; overflow:visible; height:auto; max-height:none; padding:0 }
+#modal .read-footer button { flex:1 1 42%; min-height:42px; padding:7px; white-space:normal; line-height:1.24; font-size:14px; background:linear-gradient(135deg,#366c5b,#215347); border:1px solid #86c4a6; color:#fff; border-radius:9px }
+#modal .read-footer button:first-child { background:linear-gradient(145deg,#ffe8ad,#d7af66); color:#211e13; border-color:#f4cf83 }
+#modal .read-footer .reader-back { width:100% }
+.duel-table [data-reading] { outline:3px solid #ffe096; outline-offset:1px; box-shadow:0 0 16px #ffe59999; z-index:3 }
+@media(max-height:540px),(orientation:portrait) and (max-width:540px) {
+  #modal .duel-card-viewer .read-top { padding:4px 6px 4px 9px; gap:4px }
+  #modal .read-top button { width:32px; height:32px }
+  #modal .read-place,#modal .read-nav { font-size:11px }
+  #modal .reader-scroll { padding:9px 11px }
+  #modal .reader-scroll .dialog-header { margin-bottom:7px }
+  #modal .reader-scroll .dialog-header h2 { font-size:17px }
+  #modal .read-overview { grid-template-columns:42px minmax(0,1fr); gap:5px 9px; margin-bottom:7px }
+  #modal .read-overview .duel-inspect-art[aria-expanded=false] .atlas-card-fallback { font-size:0 }
+  #modal .read-overview .duel-inspect-art[aria-expanded=false] .atlas-card-fallback:before { font-size:21px }
+  #modal .read-overview .card-battle-stats { padding:3px }
+  #modal .read-overview .card-battle-stats b { font-size:13px }
+  #modal .read-footer { padding:5px }
+  #modal .read-footer button { min-height:37px; padding:5px; font-size:12px }
+}
+
+/* Shared menu rhythm, reading sizes and focus feedback. */
+html { --body-type:15px; --small-type:13px; --reading-type:16px; --copper:#ddbe83; --ink:#1b3531 }
+html[data-text=large] { --body-type:17px; --small-type:15px; --reading-type:19px }
+body { font-family:system-ui,-apple-system,"Segoe UI",sans-serif; text-rendering:optimizeLegibility }
+html:not(.duel-playing) :is(.app-shell,#modal) :is(input,select,button),#modal button { font-family:inherit }
+html:not(.duel-playing) .topbar { padding-inline:16px; gap:9px }
+html:not(.duel-playing) .topbar .brand>span { font-size:15px; letter-spacing:.16em }
+html:not(.duel-playing) .topbar .release { font-size:12px; font-variant-numeric:tabular-nums; letter-spacing:.02em }
+html:not(.duel-playing) .topbar #display-shortcut { background:#112423; color:#ebd4a0; width:41px; flex:none }
+html:not(.duel-playing) .bottom-nav button[aria-current=page] { color:#ffe8b4; background:linear-gradient(110deg,#405741,#193b32); border-color:#c1a5679c; box-shadow:inset 3px 0 #f2cd83 }
+html:not(.duel-playing) .bottom-nav button { color:#ccd9cc }
+html:not(.duel-playing) .home .section-label span:last-child { color:#cfbe90 }
+html:not(.duel-playing) .home .launch-card .arrow { top:12px; right:14px; line-height:1.1 }
+html:not(.duel-playing) :is(.home .launch-card .arrow,.solo-filter-summary>span:last-child,.showcase-controls button) svg {
+  width:17px; height:17px; vertical-align:middle; color:#e9ce91; flex:none
+}
+html:not(.duel-playing) .home .launch-card small { color:#e3ece1; line-height:1.27 }
+html:not(.duel-playing) :is(.solo-panel,.card-workspace) :is(input,select) { border-color:#a6966c8c }
+html:not(.duel-playing) :is(.solo-panel,.card-workspace) input::placeholder { color:#bdcbc1; opacity:1 }
+html:not(.duel-playing) .result-meta,html:not(.duel-playing) .deck-view-summary { color:#cadace; letter-spacing:.015em }
+html:not(.duel-playing) :is(.solo-versus,.solo-launch,.solo-panel,.duel-saved-list) strong { overflow-wrap:anywhere }
+html:not(.duel-playing) .app-shell .solo-launch .primary { background:linear-gradient(#ffe7b0,#d7af65); color:#202817; border-color:#ffe9b0; font-weight:700 }
+html:not(.duel-playing) .solo-deck-fields label,html:not(.duel-playing) .solo-match-fields label { color:#d9dfcb; letter-spacing:.015em }
+html:not(.duel-playing) .solo-setup .solo-tabs [aria-selected=true] { background:linear-gradient(115deg,#385943,#1f3931); color:#ffdfa1; border-color:#dabb74b0 }
+#modal .dialog-header h2 { line-height:1.18; text-wrap:balance }
+#modal .dialog-header .icon-button { flex:none }
+#modal .dialog-header button.display-link { flex:none; width:auto; min-width:80px; white-space:nowrap; margin-inline-start:auto; padding:4px 11px; font-size:13px; min-height:32px }
+#modal .menu-body .menu-item { text-align:left; gap:12px; color:#fff3d7; border-radius:11px; line-height:1.2 }
+#modal .menu-item small { display:block; margin-top:3px; line-height:1.32; color:#d1dfd1 }
+#modal .menu-item>svg { color:#edcf8e; flex-shrink:0 }
+#modal .menu-item span { font-size:clamp(12px,calc(var(--duel-vh)*2.5),var(--body-type)); min-width:0; overflow-wrap:anywhere }
+#modal :is(.menu-body,.install-body,.about-body,.settings-body,.duel-menu-body) p { line-height:1.42; color:#455b47 }
+#modal .duel-menu-footer button:not(.primary):not(.danger),#modal .duel-menu-toggles button:not([aria-pressed=true]) { background:#fffdf3; color:#20483f; border-color:#b5b9a0; box-shadow:0 2px 5px #10262212 }
+#modal .duel-menu-toggles button[aria-pressed=true] :is(span,b) { color:#fff3d7 }
+#modal .duel-menu-toggles button:not([aria-pressed=true]) b { color:#2c6554 }
+#modal .duel-menu-note { padding-inline:2px }
+#modal .duel-menu-body :is(.duel-speed-label,.duel-menu-note) { font-size:12px; color:#435b4c }
+#modal .duel-menu-body .duel-speed-label select { width:100%; min-width:0 }
+#modal .duel-menu-body :is(.duel-menu-footer,.duel-menu-toggles) button { font-size:13px }
+@media(min-width:760px) and (min-height:550px) {
+  #modal:has(.duel-menu-body) { width:min(540px,calc(var(--duel-vw)*100 - 28px)) }
+  #modal .duel-menu-body { padding:19px; gap:15px }
+  #modal .duel-menu-body .duel-menu-preferences { align-items:center; gap:20px; padding:15px }
+  #modal .duel-menu-body .duel-menu-toggles button { height:38px; font-size:14px }
+  #modal .duel-menu-body .duel-menu-footer button { font-size:var(--body-type); min-height:49px }
+}
+#modal .duel-log-entry p { line-height:1.49; overflow-wrap:anywhere }
+#modal .duel-log-meta { font-variant-numeric:tabular-nums; letter-spacing:.04em }
+#modal .duel-response-description,#modal .duel-response-context,#modal .duel-choice-action { overflow-wrap:anywhere; line-height:1.4 }
+#modal .dialog-actions button { white-space:normal; line-height:1.15 }
+#modal:has(.settings-body) { width:min(790px,calc(var(--duel-vw)*100 - 28px)); overflow:hidden }
+#modal .settings-body { display:flex; flex-direction:column; padding:20px; gap:16px; overflow:hidden; max-height:calc(var(--duel-vh) * 100 - 32px) }
+#modal .settings-body .dialog-header { margin:0 }
+#modal .settings-scroll { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); overflow:auto; gap:14px; min-height:0; padding:3px; overscroll-behavior:contain }
+#modal .settings-scroll>section { min-width:0; padding:16px; border:1px solid #b5b598; border-radius:13px; background:#fffcf1; display:flex; flex-direction:column; gap:12px; margin:0 }
+#modal .settings-scroll .display-prefs:only-child { grid-column:1/-1 }
+#modal .pref-section { display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:space-between }
+#modal .settings-scroll h3 { font:normal 22px/1.15 Georgia,serif; color:var(--ink); margin:0; text-transform:none; letter-spacing:0 }
+#display-size { font-size:12px; font-variant-numeric:tabular-nums; background:#e3edde; color:#205041; padding:4px 8px; border-radius:6px }
+#modal .settings-scroll p { font-size:var(--small-type); line-height:1.42; margin:0 }
+.display-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:end; gap:13px }
+#modal .display-grid label { min-width:0; font-size:var(--small-type); color:#334d40; font-weight:600; display:flex; flex-direction:column; gap:6px; margin:0 }
+#modal .display-grid select { width:100%; font-size:var(--body-type); padding:6px; height:42px; border-radius:8px }
+#modal .display-grid .motion-pref { flex-direction:row; align-items:center; min-height:42px; gap:7px; line-height:1.25; cursor:pointer }
+#modal .motion-pref input { accent-color:#20614c; height:19px; min-height:0; width:19px; flex:none; margin:0 }
+#modal .settings-scroll button { padding:9px 12px; min-height:40px; font-size:var(--small-type); line-height:1.2 }
+#modal .display-tools { display:flex; gap:8px; margin-top:auto; flex-wrap:wrap }
+#modal .settings-scroll .display-tools button { background:#e5eddf; border:1px solid #b2bea8; color:#204638; box-shadow:none; flex:auto }
+#modal .settings-body .dialog-actions { padding:0; margin:0; justify-content:flex-end }
+#modal .settings-body .dialog-actions button { min-width:120px; font-size:var(--body-type) }
+@media(min-width:920px) and (min-height:590px){
+  html:not(.duel-playing) .app-shell { grid-template-columns:100px minmax(0,1fr); grid-template-rows:60px minmax(0,1fr) }
+  html:not(.duel-playing) .topbar { height:60px; padding-inline:22px; gap:12px }
+  html:not(.duel-playing) .topbar .brand img { width:37px; height:37px }
+  html:not(.duel-playing) .topbar .brand>span { font-size:17px }
+  html:not(.duel-playing) .bottom-nav { padding:13px 7px; gap:9px }
+  html:not(.duel-playing) .bottom-nav button { max-height:94px; gap:8px; padding:7px 3px }
+  html:not(.duel-playing) .bottom-nav button span:last-child { font-size:12px; font-weight:600; line-height:1.2; white-space:normal }
+  html:not(.duel-playing) .bottom-nav svg { width:23px; height:23px }
+  html:not(.duel-playing) .bottom-nav [aria-current=page] svg { color:#f7d48d }
+  html:not(.duel-playing) #main:has(.card-workspace) { padding:12px 14px }
+  html:not(.duel-playing) .card-workspace :is(.deck-switch-row,.deck-tabs,.category-tabs,.builder-panel-heading,.archive-toolbar) button { height:38px; min-height:38px; font-size:var(--small-type) }
+  html:not(.duel-playing) .card-workspace :is(.archive-toolbar,.deck-switch-row,.builder-panel-heading,.deck-tabs,.category-tabs) { height:auto; min-height:40px }
+  html:not(.duel-playing) .card-workspace :is(input,select) { min-height:38px; font-size:var(--body-type) }
+  html:not(.duel-playing) .card-workspace :is(.deck-view-summary,.deck-state,.result-meta,.result-meta button) { font-size:12px; min-height:22px; line-height:1.25 }
+  html:not(.duel-playing) .solo-setup .solo-launch p { font-size:var(--body-type) }
+  html:not(.duel-playing) .solo-setup :is(.solo-tabs button,.solo-panel label,.solo-panel select,.solo-panel input) { font-size:var(--body-type) }
+  html:not(.duel-playing) .solo-setup .solo-panel select { min-height:44px }
+  html:not(.duel-playing) .home .home-paths .home-status,html:not(.duel-playing) .home .home-paths .home-status small { font-size:var(--small-type) }
+  html:not(.duel-playing) .home .showcase-type { font-size:12px; letter-spacing:.15em }
+  html:not(.duel-playing) .showcase-controls button { width:44px; height:44px }
+  html:not(.duel-playing) .home .home-grid .launch-card small { font-size:var(--body-type) }
+  #modal :is(.settings-body,.menu-body,.filter-body,.duel-filter-body,.duel-menu-body,.duel-log-body,.about-body,.install-body) .dialog-header h2 { font-size:27px }
+  #modal .menu-body .menu-item,#modal .duel-menu-footer button { font-size:var(--body-type); padding:12px 14px; min-height:52px }
+  #modal .menu-body .menu-item small,#modal .duel-menu-note,#modal .duel-speed-label,#modal .duel-choice-card small { font-size:var(--small-type) }
+  #modal .menu-body p,#modal .settings-card button,#modal .install-body p,#modal .about-body p,#modal .duel-choice-action,#modal .duel-log-entry p { font-size:var(--body-type) }
+  #modal .choice-nav button,#modal .choice-group legend,#modal .radio-card { font-size:var(--small-type) }
+  #modal .radio-card { min-height:44px }
+  #modal .choice-nav button { min-height:39px }
+  #modal .detail-right .effect-text,#modal .selection-info-copy .effect-text { font-size:var(--reading-type); line-height:1.48 }
+  #modal :is(.duel-response-description,.duel-response-context,.duel-choice-summary) { font-size:var(--body-type) }
+  #modal .duel-log { font-size:var(--body-type) }
+  #modal .read-overview .duel-inspect-meta .card-facts { display:grid; gap:7px }
+}
+@media (max-width:740px),(max-height:560px) {
+  #modal .settings-body { gap:7px; padding:10px 12px }
+  #modal .settings-scroll { gap:9px }
+  #modal .settings-scroll>section { gap:9px; padding:10px }
+  #modal .settings-scroll h3 { font-size:18px }
+  #modal .settings-scroll :is(button,p,label) { font-size:12px }
+  #modal .settings-scroll .display-grid select { font-size:13px; height:35px; min-height:35px; padding:3px; margin:0 }
+  #modal .settings-scroll .display-grid label { gap:3px; font-size:12px }
+  #modal .settings-scroll .display-prefs { gap:7px }
+  #modal .settings-scroll #display-help { line-height:1.2 }
+  #modal .settings-scroll button { min-height:34px }
+  #modal .display-grid { gap:8px }
+  #modal .display-grid .motion-pref { min-height:36px }
+  #modal .settings-body .dialog-actions button { min-height:34px; padding:6px 10px }
+  html:not(.duel-playing) .bottom-nav button span:last-child { line-height:1.15; font-size:10px; white-space:normal }
+  html:not(.duel-playing) .topbar .release { font-size:10px }
+  html:not(.duel-playing) .topbar #display-shortcut { width:34px }
+  html:not(.duel-playing) .solo-launch p { color:#e3eade }
+  html:not(.duel-playing) .home .home-status small { color:#c6d3c7 }
+}
+html[data-text=large].duel-playing #modal .reader-scroll .duel-inspect-description { font-size:calc(var(--reader-font) + 2px) }
+html[data-text=large] #modal :is(.effect-text,.duel-log-entry p,.duel-response-description,.help-note,.duel-choice-card) { font-size:clamp(14px,calc(var(--duel-vh)*2.6),19px); line-height:1.5 }
+html[data-text=large] .duel-table .duel-prompt { font-size:clamp(11px,calc(var(--duel-vh)*2.3),17px) }
+@keyframes open-sheet { from { opacity:.1; translate:0 5px } }
+@keyframes reader-enter { from { opacity:.2; translate:-12px 0 } }
+@keyframes deal-text { from { opacity:.25; translate:0 4px } }
+@media(prefers-reduced-motion:no-preference) {
+  html:not([data-motion=reduced]) #modal[open]>.dialog-body { animation:open-sheet .16s ease-out }
+  html:not([data-motion=reduced]) #modal[open]>.duel-card-viewer { animation:reader-enter .18s ease-out }
+  html:not([data-motion=reduced]) :is(.solo-panel-title,.reader-scroll .dialog-header,.home .home-grid) { animation:deal-text .2s ease-out }
+  html:not([data-motion=reduced]) :is(.bottom-nav,.solo-tabs,.read-top,.read-footer,.dialog-actions) button { transition:filter .15s,box-shadow .15s,background-color .15s }
+  html:not([data-motion=reduced]) .duel-table [data-reading] { animation:ready-pulse 1.8s ease-in-out infinite }
+}
+html[data-motion=reduced] *,html[data-motion=reduced] *::before,html[data-motion=reduced] *::after { animation-duration:0s!important; transition-duration:0s!important; scroll-behavior:auto!important }
+/* Share the header row on short screens so the last settings row stays visible. */
+@media (max-height:385px), (orientation:portrait) and (max-width:385px) {
+  #modal .settings-body {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto minmax(0,1fr);
+    padding:7px 10px; gap:4px; align-items:center
+  }
+  #modal .settings-body .dialog-header { grid-column:1; grid-row:1 }
+  #modal .settings-body .dialog-header .icon-button { display:none }
+  #modal .settings-body .dialog-actions { grid-column:2; grid-row:1 }
+  #modal .settings-body .dialog-actions button { min-width:92px; font-size:14px }
+  #modal .settings-scroll { grid-column:1/-1; grid-row:2; padding:1px; align-self:stretch }
+  #modal .settings-scroll>section,#modal .settings-scroll .display-prefs { padding:7px; gap:5px }
+  #modal .settings-scroll .display-grid { gap:5px 9px }
+  #modal .settings-scroll .display-grid select,#modal .settings-scroll .motion-pref { height:32px; min-height:32px }
+  #modal .settings-scroll button { min-height:33px; padding:6px 8px }
+}
