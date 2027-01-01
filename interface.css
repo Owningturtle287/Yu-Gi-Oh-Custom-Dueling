@@ -102,6 +102,8 @@ html.duel-playing #modal .reader-scroll .duel-inspect-description {
   #modal .reader-scroll .dialog-header { margin-bottom:7px }
   #modal .reader-scroll .dialog-header h2 { font-size:17px }
   #modal .read-overview { grid-template-columns:42px minmax(0,1fr); gap:5px 9px; margin-bottom:7px }
+  #modal .read-overview .duel-inspect-art[aria-expanded=false] .atlas-card-fallback { font-size:0 }
+  #modal .read-overview .duel-inspect-art[aria-expanded=false] .atlas-card-fallback:before { font-size:21px }
   #modal .read-overview .card-battle-stats { padding:3px }
   #modal .read-overview .card-battle-stats b { font-size:13px }
   #modal .read-footer { padding:5px }
@@ -134,7 +136,7 @@ html:not(.duel-playing) .solo-deck-fields label,html:not(.duel-playing) .solo-ma
 html:not(.duel-playing) .solo-setup .solo-tabs [aria-selected=true] { background:linear-gradient(115deg,#385943,#1f3931); color:#ffdfa1; border-color:#dabb74b0 }
 #modal .dialog-header h2 { line-height:1.18; text-wrap:balance }
 #modal .dialog-header .icon-button { flex:none }
-#modal .dialog-header button.display-link { flex:none; margin-inline-start:auto; padding:4px 11px; font-size:13px; min-height:32px }
+#modal .dialog-header button.display-link { flex:none; width:auto; min-width:80px; white-space:nowrap; margin-inline-start:auto; padding:4px 11px; font-size:13px; min-height:32px }
 #modal .menu-body .menu-item { text-align:left; gap:12px; color:#fff3d7; border-radius:11px; line-height:1.2 }
 #modal .menu-item small { display:block; margin-top:3px; line-height:1.32; color:#d1dfd1 }
 #modal .menu-item>svg { color:#edcf8e; flex-shrink:0 }
@@ -144,6 +146,16 @@ html:not(.duel-playing) .solo-setup .solo-tabs [aria-selected=true] { background
 #modal .duel-menu-toggles button[aria-pressed=true] :is(span,b) { color:#fff3d7 }
 #modal .duel-menu-toggles button:not([aria-pressed=true]) b { color:#2c6554 }
 #modal .duel-menu-note { padding-inline:2px }
+#modal .duel-menu-body :is(.duel-speed-label,.duel-menu-note) { font-size:12px; color:#435b4c }
+#modal .duel-menu-body .duel-speed-label select { width:100%; min-width:0 }
+#modal .duel-menu-body :is(.duel-menu-footer,.duel-menu-toggles) button { font-size:13px }
+@media(min-width:760px) and (min-height:550px) {
+  #modal:has(.duel-menu-body) { width:min(540px,calc(var(--duel-vw)*100 - 28px)) }
+  #modal .duel-menu-body { padding:19px; gap:15px }
+  #modal .duel-menu-body .duel-menu-preferences { align-items:center; gap:20px; padding:15px }
+  #modal .duel-menu-body .duel-menu-toggles button { height:38px; font-size:14px }
+  #modal .duel-menu-body .duel-menu-footer button { font-size:var(--body-type); min-height:49px }
+}
 #modal .duel-log-entry p { line-height:1.49; overflow-wrap:anywhere }
 #modal .duel-log-meta { font-variant-numeric:tabular-nums; letter-spacing:.04em }
 #modal .duel-response-description,#modal .duel-response-context,#modal .duel-choice-action { overflow-wrap:anywhere; line-height:1.4 }
@@ -236,3 +248,19 @@ html[data-text=large] .duel-table .duel-prompt { font-size:clamp(11px,calc(var(-
   html:not([data-motion=reduced]) .duel-table [data-reading] { animation:ready-pulse 1.8s ease-in-out infinite }
 }
 html[data-motion=reduced] *,html[data-motion=reduced] *::before,html[data-motion=reduced] *::after { animation-duration:0s!important; transition-duration:0s!important; scroll-behavior:auto!important }
+/* Share the header row on short screens so the last settings row stays visible. */
+@media (max-height:385px), (orientation:portrait) and (max-width:385px) {
+  #modal .settings-body {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto minmax(0,1fr);
+    padding:7px 10px; gap:4px; align-items:center
+  }
+  #modal .settings-body .dialog-header { grid-column:1; grid-row:1 }
+  #modal .settings-body .dialog-header .icon-button { display:none }
+  #modal .settings-body .dialog-actions { grid-column:2; grid-row:1 }
+  #modal .settings-body .dialog-actions button { min-width:92px; font-size:14px }
+  #modal .settings-scroll { grid-column:1/-1; grid-row:2; padding:1px; align-self:stretch }
+  #modal .settings-scroll>section,#modal .settings-scroll .display-prefs { padding:7px; gap:5px }
+  #modal .settings-scroll .display-grid { gap:5px 9px }
+  #modal .settings-scroll .display-grid select,#modal .settings-scroll .motion-pref { height:32px; min-height:32px }
+  #modal .settings-scroll button { min-height:33px; padding:6px 8px }
+}

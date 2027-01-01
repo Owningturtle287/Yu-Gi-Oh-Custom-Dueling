@@ -36,13 +36,18 @@ export function positionReader(main,modal,uid,rotated){
   if(!w||!h)return;
   const scale=(rotated?rect.height:rect.width)/w||1;
   const x=a?(rotated?a.top+a.height/2-rect.top:a.left+a.width/2-rect.left)/scale:w;
-  const {dock,size,right}=readerLayout(w,h,x);
-  const offset=right?w-size/2-8:size/2+8;
-  session.style.paddingLeft=dock?(size+16)+'px':'';
+  const doc=main.ownerDocument;
+  const css=doc.defaultView.getComputedStyle(doc.documentElement);
+  const inset=edge=>Math.max(0,parseFloat(css.getPropertyValue('--duel-safe-'+edge))||0);
+  const left=inset('left'),rightInset=inset('right'),top=inset('top'),bottom=inset('bottom');
+  const {dock,size,right}=readerLayout(w-left-rightInset,h-top-bottom,x-left);
+  const offset=right?w-rightInset-size/2-8:left+size/2+8;
+  const middle=(top-bottom)/2;
+  session.style.paddingLeft=dock?(size+left+16)+'px':'';
   modal.dataset.edge=right?'right':'left';
   modal.dataset.docked=String(dock);
   modal.style.setProperty('--reader-w',size+'px');
-  modal.style.setProperty('--reader-h',Math.min(820,h-16)+'px');
-  modal.style.setProperty('--reader-x',(rotated?(rect.left+rect.width/2)/scale:rect.left/scale+offset)+'px');
-  modal.style.setProperty('--reader-y',(rotated?rect.top/scale+offset:(rect.top+rect.height/2)/scale)+'px');
+  modal.style.setProperty('--reader-h',Math.min(820,h-top-bottom-16)+'px');
+  modal.style.setProperty('--reader-x',(rotated?(rect.left+rect.width/2)/scale-middle:rect.left/scale+offset)+'px');
+  modal.style.setProperty('--reader-y',(rotated?rect.top/scale+offset:(rect.top+rect.height/2)/scale+middle)+'px');
 }

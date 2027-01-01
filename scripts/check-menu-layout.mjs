@@ -58,8 +58,13 @@ try{
   await page.locator(`${form} .choice-nav:visible,${form} .choice-pane:visible`).evaluateAll(nodes=>nodes.forEach(n=>n.scrollTop=0));
  }
  async function fittedShell(){
-  await page.waitForFunction(()=>!document.documentElement.dataset.display||
-    (document.documentElement.dataset.display==='desktop')===(matchMedia('(pointer:fine)').matches&&innerWidth>=700&&innerHeight>=530));
+  await page.waitForFunction(()=>{
+    const root=document.documentElement;
+    if(!root.dataset.display)return true; // Static first paint, before the module loads.
+    const desktop=matchMedia('(pointer:fine)').matches&&innerWidth>=700&&innerHeight>=530;
+    return (root.dataset.display==='desktop')===desktop&&(!desktop||
+      root.style.getPropertyValue('--desk-width')===innerWidth+'px'&&root.style.getPropertyValue('--desk-height')===innerHeight+'px');
+  });
   const fit=await page.locator('.app-shell').evaluate(shell=>{const r=shell.getBoundingClientRect();return {upright:document.documentElement.dataset.display==='desktop',left:r.left,top:r.top,width:r.width,height:r.height,logicalWidth:shell.clientWidth,logicalHeight:shell.clientHeight,viewportWidth:innerWidth,viewportHeight:innerHeight};});
   for(const [actual,expected] of [[fit.left,0],[fit.top,0],[fit.width,fit.viewportWidth],[fit.height,fit.viewportHeight],[fit.logicalWidth,fit.upright?fit.viewportWidth:Math.max(fit.viewportWidth,fit.viewportHeight)],[fit.logicalHeight,fit.upright?fit.viewportHeight:Math.min(fit.viewportWidth,fit.viewportHeight)]])assert.ok(Math.abs(actual-expected)<2,JSON.stringify(fit));
  }
@@ -83,7 +88,7 @@ try{
   await visibleControls('.home button,.bottom-nav button,#app-menu');await page.waitForSelector('.card-showcase.has-art');await page.waitForTimeout(1700);await capture(`home-${width}x${height}`);
   await page.locator('[data-showcase-pause]').click();assert.equal(await page.locator('[data-showcase-pause]').getAttribute('aria-pressed'),'true');
   await page.locator('[data-showcase-next]').click();await page.waitForFunction(()=>document.querySelector('.card-showcase').dataset.card==='dark-magician');await page.waitForTimeout(1700);await capture(`home-next-${width}x${height}`);
-  await page.locator('#display-shortcut').click();await visibleControls('.settings-body .dialog-header button,.settings-body .dialog-actions button');
+  await page.locator('#display-shortcut').click();await visibleControls('.settings-body .dialog-header h2,.settings-body .dialog-header button,.settings-body .dialog-actions button');
   await capture(`display-${width}x${height}`);await page.locator('.settings-body .dialog-actions button').click();
   await page.locator('.bottom-nav [data-route="archive"]').click();
   await page.locator('.archive-screen .card-tile').first().waitFor();await fittedShell();
@@ -209,6 +214,7 @@ try{
     await visibleControls('.duel-choice-footer button');await capture(`${card.replaceAll(' ','-')}-${width}x${height}`);
     await page.locator('.duel-choice-footer button[data-choice-tone="teal"]').click();await page.waitForFunction(()=>!window.layoutRig.getMatch().choice);
     await page.locator('[data-duel="duel-menu"]').click();await page.locator('.duel-menu-body').waitFor();
+    assert.ok(await page.locator('.duel-menu-body .display-link').evaluate(button=>button.scrollWidth<=button.clientWidth+1),'Display label fits the pause menu');
     await capture(`pause-${width}x${height}`);await visibleControls('.duel-menu-body button,.duel-menu-body select');
     await page.locator('.duel-menu-body .primary[data-action="close"]').click();
     await page.evaluate(()=>window.layoutRig.destroy());
