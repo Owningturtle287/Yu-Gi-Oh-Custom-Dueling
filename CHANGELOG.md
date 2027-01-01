@@ -1,5 +1,12 @@
 # Duel Atlas changelog
 
+## 0.7.1 · 2027-01-01
+
+- Tap a card to read its effect, current stats and counters alongside the field. The panel docks on wide boards and opens opposite your selection on phones. Enlarge the art, browse visible neighbors, or return to the pile. Legal actions stay at the bottom.
+- Use Left and Right to browse, 1–9 for hand cards and Escape to close. An outside tap dismisses the panel without advancing the duel. Opposing face-down cards stay hidden.
+- The monitor shortcut and the duel pause menu open Display settings. Desktop stays upright and fits the window, with optional 720p, 900p and 1080p limits. Mobile keeps landscape controls on portrait phones. Full screen appears in supported browsers.
+- Updated the Home, Archive, Deck Builder and Solo menus, text contrast, navigation, focus feedback and transitions. Select larger reading text or reduce effects on this device. The Solo difficulty badge now follows your choice.
+
 ## 0.7.0 · 2026-12-31
 
 ### Duel screen

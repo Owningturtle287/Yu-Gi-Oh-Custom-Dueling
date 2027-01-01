@@ -1,4 +1,6 @@
 const paths = {
+ pause: '<path d="M8 5v14m8-14v14" stroke-width="3"/>',
+ open: '<path d="M6 18 18 6M6 6h12v12"/>',
  home: '<path d="m3 10 9-7 9 7v10H3Z"/><path d="M9 20v-7h6v7"/>',
  archive: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h4"/>',
  deck: '<rect x="7" y="3" width="13" height="17" rx="2"/><path d="M4 6v14a2 2 0 0 0 2 2h11"/><path d="m13.5 7 3 4-3 4-3-4Z"/>',

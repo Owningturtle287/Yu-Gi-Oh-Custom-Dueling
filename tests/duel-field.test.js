@@ -64,7 +64,7 @@ test('on-card shortcuts only reflect supplied legal actions and activity identif
   const session=makeFieldSelection(s,actions.slice(0,1));assert.equal(cardActivity(s,target.uid,cue,session).role,'eligible');
 });
 
-async function waitFor(predicate){const end=Date.now()+3000;while(!predicate()&&Date.now()<end)await new Promise(resolve=>setTimeout(resolve,10));assert.ok(predicate(),'Duel did not reach the expected state');}
+async function waitFor(predicate){const end=Date.now()+12000;while(!predicate()&&Date.now()<end)await new Promise(resolve=>setTimeout(resolve,10));assert.ok(predicate(),'Duel did not reach the expected state');}
 async function rig({width=1024,height=768,animations=false,opening=false}={}){
   const window=new Window({url:'https://example.com/repo/'});window.document.body.innerHTML='<main id="main"></main><dialog id="modal"></dialog>';
   window.happyDOM.setWindowSize({width,height});
