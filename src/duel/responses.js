@@ -37,9 +37,9 @@ export function responseOffer(state, actions) {
 // a different target. Never apply this preference to mandatory/procedural choices.
 export const RESPONSE_KEY='duel-atlas.response.v1';
 export const responseModes={
-  field:['Field','Highlight every legal response. Read a glowing card or pass once.'],
-  auto:['Auto','Pass quiet windows. Keep chains, summons, attacks, triggers and battle decisions on the field.'],
-  ask:['Ask','Open the detailed card preview for every response.']
+  field:['Field','Highlight every response. Pick a glowing card or pass.'],
+  auto:['Auto','Skip quiet windows. Keep triggers, chains, summons and battle prompts.'],
+  ask:['Ask','Show the card preview for every response.']
 };
 export function createResponsePolicy() {
   let key = null, passing = false;

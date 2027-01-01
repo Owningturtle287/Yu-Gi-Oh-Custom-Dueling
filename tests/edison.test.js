@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {isExtra} from '../src/core.js';
+import {nativeCode} from '../src/duel/card-identity.js';
 import {loadNativeRules} from '../src/duel/native-loader.js';
 import {createNativeBackend} from '../src/duel/native-engine.js';
 import {loadSoloCatalog} from '../src/duel/solo-catalog.js';
@@ -134,4 +136,45 @@ test('Auto clears the three routine opening checks but keeps chains, with one no
   assert.equal(s.log.filter(e=>e.effectNotice?.stage==='negated').length,1);
   assert.deepEqual(s.players.map(p=>p.lp),[8000,4000]);
   engine.destroyMatch(s);
+});
+test('chained Book of Moon prevents the ATK change but Black Garden still creates the Rose Token',async()=>{
+  let s=await start(['Book of Moon'],[{field:[body('Black Garden')]},{}]);
+  s=play(s,'SUMMON');
+  assert.equal(s.chain[0].card.name,'Black Garden');
+  s=play(play(s,'ACTIVATE'),'CHOOSE');
+  s=engine.applyAction(s,s.actions[0].find(a=>a.finish),0);
+  assert.equal(s.players[0].monsters.find(Boolean).faceUp,false);
+  assert.equal(s.players[1].monsters.find(Boolean).card.name,'Rose Token');
+  assert.deepEqual(s.lastChain.links.map(link=>link.name),['Book of Moon','Black Garden']);
+  engine.destroyMatch(s);
+});
+test('simultaneous mandatory searches stack turn player first and resolve opponent first',async()=>{
+  const fields=[{monsters:[body('Sangan')],spells:[set('Torrential Tribute')]},{monsters:[body('Sangan')]}];
+  let s=await start([],fields);
+  s=play(play(s,'SUMMON'),'ACTIVATE');
+  assert.deepEqual(s.chain.map(c=>[c.side,c.card.name]),[[0,'Sangan'],[1,'Sangan']]);
+  assert.equal(s.choice.side,1);
+  assert.equal(s.actions[0].length,0);
+  engine.destroyMatch(s);
+});
+
+test('the core preserves the identity of all 3,632 legal cards across opening deals',async()=>{
+  const main=cards.filter(c=>edisonLimit(c)&&!isExtra(c)),extra=cards.filter(c=>edisonLimit(c)&&isExtra(c));
+  const seen=new Set();
+  let seed=918;
+  while(main.length||extra.length){
+    const batch=[0,1].map(()=>({main:main.splice(0,40),extra:extra.splice(0,15),name:'Catalog fixture'}));
+    for(const d of batch)while(d.main.length<40)d.main.push(get('Mystical Elf'));
+    const state=await engine.createMatch(batch,{seed:seed++,rulesVersion:4});
+    try{
+      for(const [i,p] of state.players.entries()){
+        const zones=[...p.deck,...p.hand,...p.extra,...p.grave,...p.banished,...p.monsters,...p.spells,p.field];
+        const actual=zones.filter(Boolean).map(c=>nativeCode(c.card.id)).sort();
+        const expected=[...batch[i].main,...batch[i].extra].map(c=>nativeCode(c.id)).sort();
+        assert.deepEqual(actual,expected);
+        for(const id of actual)seen.add(id);
+      }
+    }finally{engine.destroyMatch(state);}
+  }
+  assert.equal(seen.size,3632);
 });

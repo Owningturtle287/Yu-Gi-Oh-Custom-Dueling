@@ -46,6 +46,7 @@ export const originalEffects={
   87910978:'Pay 800 LP and target a face-up opposing monster. Take control of it until the End Phase.',
   14878871:'Send this card you control to the Graveyard to Special Summon two Level 3 or lower Beasts from your Deck. Their effects remain active. Destroy them during the End Phase.',
   88264978:'Banish a face-up Dragon you control to Special Summon this card from your hand. Once per turn per copy, Special Summon a Dragon other than Red-Eyes Darkness Metal Dragon from your hand or Graveyard.',
+  71645242:'When a monster is Normal or Special Summoned outside this effect, halve its ATK and give its controller’s opponent a Rose Token (DARK Plant, Level 2, 800 ATK and DEF) in Attack Position. If it is flipped face-down and stays on the field, still create the Token. You can target a monster in your Graveyard whose ATK equals the combined ATK of all face-up Plants on the field. Destroy this card and those Plants to Special Summon that target.',
   21502796:'FLIP: You may target a card on the field and destroy it. Then send the top 3 cards of your Deck to the Graveyard, even if you destroyed nothing.',
   12538374:'During your Standby Phase you may Special Summon this card from your Graveyard if you have no Spell or Trap Cards and no face-up Treeborn Frog. Those conditions must still hold at resolution. You can try again if it returns to the Graveyard.',
   95727991:'Tribute one monster you control to inflict damage equal to half its ATK. You can use this effect repeatedly.',

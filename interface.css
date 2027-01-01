@@ -322,3 +322,21 @@ html[data-motion=reduced] *,html[data-motion=reduced] *::before,html[data-motion
   #modal .duel-activation-review .duel-response-context {max-height:28px;line-height:1.25}
   #modal .duel-activation-review .duel-response-copy {flex-direction:row;align-items:baseline;flex-wrap:wrap}
 }
+/* Keep every timing option in reach in landscape, including rotated phones. */
+#modal .response-settings .response-option[aria-pressed=true] {
+  background:linear-gradient(120deg,#235345,#1b4037); color:#ffe59a;
+  border:1px solid #a17832; box-shadow:inset 4px 0 #f7cc6c;
+}
+#modal .response-settings .response-option span {font-weight:500}
+@media (max-height:480px) and (min-width:520px), (max-width:480px) and (min-height:520px) {
+  #modal .dialog-body.response-settings {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; padding:10px 12px;
+  }
+  #modal .response-settings :is(.dialog-header,p) {grid-column:1/-1; margin:0}
+  #modal .response-settings p {font-size:11px; line-height:1.2}
+  #modal .response-settings .response-option {
+    display:flex; flex-direction:column; align-items:start; justify-content:center;
+    padding:6px 10px; font-size:13px; gap:2px; margin:0;
+  }
+  #modal .response-settings .response-option span {font-size:12px; line-height:1.25}
+}

@@ -381,6 +381,11 @@ try{
   await readyCard.waitFor();
   assert.equal(await page.locator('#modal[open]').count(),0,'No response dialog by default');
   await capture(`field-response-${width}x${height}`);
+  await page.locator('[data-duel=response-mode]').click();
+  await visibleControls('.response-settings button');
+  await page.locator('[data-response-mode=field]').click();
+  await readyCard.waitFor();
+  assert.equal(await page.locator('[data-duel=response-mode]').textContent(),'Field');
   await page.locator('[data-duel=respond]').click();
   await page.locator('.duel-response-chain').waitFor();await visibleControls('.duel-response-body button');assert.match(await page.locator('[data-duel="response-activate"]').textContent(),/Link 2/);await capture(`chain-response-${width}x${height}`);
   await page.locator('.duel-response-body .dialog-header [data-action="close"]').click();await visibleControls('.duel-chain-rack button');await page.locator('.duel-chain-rack button').first().click();await page.locator('.duel-selection-info').waitFor();assert.match(await page.locator('.duel-selection-info h2').textContent(),/Dian Keto/);await page.locator('[data-duel="selection-back"]').click();await visibleControls('.duel-chain-body button');await page.locator('[data-duel="chain-back"]').click();await page.locator('[data-duel="respond"]').click();await page.locator('.duel-response-chain').click();await visibleControls('.duel-chain-body button');assert.equal(await page.locator('.duel-chain-list li').count(),1);await page.locator('[data-duel="chain-back"]').click();

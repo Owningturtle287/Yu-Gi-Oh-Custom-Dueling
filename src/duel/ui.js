@@ -447,7 +447,7 @@ export function createSoloController({main,modal,dbFactory,getSnapshot=()=>null,
     clearTimeout(timer);
     showDialog(`${header('Response timing')}
       ${Object.entries(responseModes).map(([mode,[label,detail]])=>`<button class="response-option" aria-pressed="${mode===responseMode}" data-response-mode="${mode}"><strong>${label}</strong><span>${detail}</span></button>`).join('')}
-      <button class="response-option" data-response-mode="turn"><strong>Pass this turn</strong><span>Skip optional responses, including attacks and chains. Phase effects and required choices stay on. Undo from the field.</span></button>
+      <button class="response-option" data-response-mode="turn"><strong>Pass this turn</strong><span>Skip optional chains and battle responses. Keep phase triggers and required choices.</span></button>
       ${desktopInput()?'<p>Space or right-click passes once. R opens these controls.</p>':''}`,'response-settings');
   }
   function setResponseMode(mode){

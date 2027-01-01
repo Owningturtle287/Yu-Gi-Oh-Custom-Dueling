@@ -26,6 +26,11 @@ export function edisonScripts(base){
   // Keeping the protection parameter independent preserves the battle-only
   // and general Union replacement distinctions on individual cards.
   edit('proc_union.lua',['if oldprotect == nil then oldprotect = oldequip end','if oldprotect == nil then oldprotect = oldequip end\n\toldequip=true']);
+  // A chained Book of Moon stops the ATK change, but the monster
+  // is still present for the Rose Token portion of Black Garden.
+  edit(71645242,['if #g==0 then return end\n\tlocal change=false',`local change=eg:IsExists(function(c)
+    return c:IsLocation(LOCATION_MZONE) and c:IsFacedown() and c:IsRelateToEffect(e)
+  end,1,nil)`]);
   edit(21502796,['e1:SetTarget(s.target)','e1:SetProperty(EFFECT_FLAG_CARD_TARGET)\n\te1:SetTarget(s.target)'],
     [/function s.target[\s\S]*/, `function s.target(e,tp,eg,ep,ev,re,r,rp,chk,chkc)
   if chkc then return chkc:IsOnField() end
