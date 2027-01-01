@@ -85,4 +85,7 @@ test('card workspaces fit dense columns without overflow while narrower panels a
     assert.equal(layout.tileHeight, Math.round((layout.tileWidth - 4) * 614 / 421) + 18);
   }
   assert.equal(cardGridLayout(160).columns, 2);
+  assert.ok(cardGridLayout(1200,640).tileWidth>=110);
+  assert.ok(cardGridLayout(480,500).columns>=3);
+  assert.equal(cardGridLayout(480,250).columns,cardGridLayout(480).columns);
 });

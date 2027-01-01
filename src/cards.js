@@ -1,3 +1,4 @@
+import {archiveCode} from './duel/card-identity.js';
 import { normalizeCard } from './core.js';
 export const API_URL = 'https://db.ygoprodeck.com/api/v7/cardinfo.php?misc=yes';
 export const CARD_CACHE_SCHEMA = 5;
@@ -7,18 +8,22 @@ export function validateCardResponse(payload) {
   const seen = new Set();
   return payload.data.map(card => {
     // Retain alternate IDs for YDK import; decks only store the primary image.
-    const value = normalizeCard(card);
+    const value = normalizeCard({...card,id:archiveCode(card)});
     value.card_images = card.card_images || [];
     if (seen.has(value.id)) throw new Error('The card API returned duplicate card IDs.');
     seen.add(value.id);
     return value;
   });
 }
-export async function loadCards({ fetchImpl = fetch, cache, force = false, now = Date.now() } = {}) {
+export async function loadCards({ fetchImpl = fetch, cache, force = false, onStale, now = Date.now() } = {}) {
   let cached;
   try { cached = await cache?.read(); } catch { /* Browsing still works in private/quota-limited storage. */ }
   if (cached && cached.schema === CARD_CACHE_SCHEMA && !force && now - cached.fetchedAt < CACHE_MAX_AGE) {
     try { return { cards: validateCardResponse({ data: cached.cards }), source: 'cache', fetchedAt: cached.fetchedAt }; } catch { cached = null; }
+  }
+  if(!force&&cached?.schema===CARD_CACHE_SCHEMA&&onStale){
+    try{onStale({cards:validateCardResponse({data:cached.cards}),source:'cache',fetchedAt:cached.fetchedAt});}
+    catch{cached=null;}
   }
   try {
     const response = await fetchImpl(API_URL, { signal: AbortSignal.timeout(30000) });

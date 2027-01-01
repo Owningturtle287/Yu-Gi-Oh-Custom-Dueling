@@ -52,9 +52,29 @@ const runtimeHashes={};
 for(const path of ['dist/index.js',...(await readdir('vendor/ocgcore/dist')).filter(name=>name.endsWith('.js')&&name!=='index.js').sort().map(name=>'dist/'+name),'lib/ocgcore.sync.mjs','lib/ocgcore.sync.wasm'])runtimeHashes[path]=createHash('sha256').update(await readFile('vendor/ocgcore/'+path)).digest('hex');
 await writeFile('vendor/ocgcore/runtime.json',JSON.stringify(runtimeHashes));
 const manifest=JSON.parse(await readFile('assets/rules/manifest.json'));
-const paths=['vendor/ocgcore/runtime.json','src/duel/native-loader.js','src/duel/native-engine.js','src/duel/rules-manifest.js','assets/rules/manifest.json','assets/rules/AGPL-3.0.txt','assets/rules/CardScripts-README.md','assets/rules/THIRD_PARTY_NOTICES.md','assets/rules/CORE-LICENSE.txt','assets/rules/LUA-COPYRIGHT.txt','assets/rules/runtime-sources.json',...manifest.files.map(f=>'assets/rules/'+f.path),...(await readdir('vendor/ocgcore/dist')).filter(f=>f.endsWith('.js')).map(f=>'vendor/ocgcore/dist/'+f),'vendor/ocgcore/lib/ocgcore.sync.mjs','vendor/ocgcore/lib/ocgcore.sync.wasm'];
+const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
+const rulesHash=sha256(await readFile('assets/rules/manifest.json'));
+const runtimeHash=sha256(JSON.stringify(runtimeHashes));
+for(const file of manifest.files){
+  if(sha256(await readFile('assets/rules/'+file.path))!==file.sha256)throw Error('Rule shard mismatch: '+file.path);
+}
+await writeFile('vendor/ocgcore/verified.js',`export const rulesHash='${rulesHash}', runtimeHash='${runtimeHash}';\n`);
+const paths=['vendor/ocgcore/runtime.json','vendor/ocgcore/verified.js',...(await readdir('assets/solo')).sort().map(f=>'assets/solo/'+f),'assets/rules/manifest.json','assets/rules/AGPL-3.0.txt','assets/rules/CardScripts-README.md','assets/rules/THIRD_PARTY_NOTICES.md','assets/rules/CORE-LICENSE.txt','assets/rules/LUA-COPYRIGHT.txt','assets/rules/runtime-sources.json',...manifest.files.map(f=>'assets/rules/'+f.path),...(await readdir('vendor/ocgcore/dist')).filter(f=>f.endsWith('.js')).sort().map(f=>'vendor/ocgcore/dist/'+f),'vendor/ocgcore/lib/ocgcore.sync.mjs','vendor/ocgcore/lib/ocgcore.sync.wasm'];
 let worker=await readFile('sw.js','utf8');
-worker=worker.split('\n').filter(line=>!line.startsWith('const RULES = ')&&line!=='SHELL.push(...RULES);').join('\n').replace(/\n{3,}/g,'\n\n');
-worker=worker.replace('const shellURLs','const RULES = '+JSON.stringify(paths.map(p=>'./'+p))+';\nSHELL.push(...RULES);\nconst shellURLs');
+worker=worker.split('\n').filter(line=>!line.startsWith('const INTEGRITY = ')&&!line.startsWith('const RULES = ')&&line!=='SHELL.push(...RULES);').join('\n').replace(/\n{3,}/g,'\n\n');
+const modules=['src','src/duel'];
+const shell=['./','./vendor/ocgcore/verified.js','./index.html','./manifest.webmanifest',...(await readdir('.')).filter(f=>f.endsWith('.css')).sort().map(f=>'./'+f)];
+for(const dir of [...modules,'assets','assets/menu-art'])for(const file of (await readdir(dir)).sort()){
+  if(/\.(js|jpg|svg|png|webp)$/.test(file))shell.push('./'+dir+'/'+file);
+}
+worker=worker.replace(/^const SHELL = .*$/m,'const SHELL = '+JSON.stringify(shell)+';');
+const rules=[...new Set(paths.map(p=>'./'+p))].filter(p=>!shell.includes(p));
+const integrity={};
+for(const path of [...shell.slice(1),...rules])integrity[path]='sha256-'+createHash('sha256').update(await readFile(path)).digest('base64');
+worker=worker.replace('const shellURLs','const RULES = '+JSON.stringify(rules)+';\nconst INTEGRITY = '+JSON.stringify(integrity)+';\nconst shellURLs');
+const release=createHash('sha256').update(worker.replace(/^const SHELL_CACHE = .*$/m,''));
+for(const path of [...new Set([...shell.slice(1),...paths.map(p=>'./'+p)])])release.update(path).update(await readFile(path));
+const {version}=JSON.parse(await readFile('package.json'));
+worker=worker.replace(/^const SHELL_CACHE = .*$/m,`const SHELL_CACHE = PREFIX + ':shell-v${version}-${release.digest('hex').slice(0,16)}';`);
 await writeFile('sw.js',worker);
 console.log('Pinned synchronous WebAssembly runtime prepared.');

@@ -1,0 +1,27 @@
+# Duel Atlas changelog
+
+## 0.7.0 · 2026-12-31
+
+### Duel screen
+
+- Opposing crimson and jade zones, a rotating brass compass, distinct Monster and Spell/Trap markings, LP gauges and a central turn banner make the board easier to read.
+- The phase rail expands on desktop. Tap **Last move** to inspect the log. Long hands scroll horizontally and the **2×** control enlarges them without resizing the board.
+- Summons, attacks and impacts have new visual cues. Reduced motion and the animation switch are respected. Missing art falls back to a named card with a type color.
+- Home now carries the arena motif into the launch menu. The archive and deck workshop have larger quantity buttons with separate tap areas, larger desktop thumbnails and legible offline labels.
+- Solo setup shows the eligible pool, deck choices and rules profile. The 2010 Lab uses current errata, modern turns and no banlist.
+
+### Decks and opponents
+
+- Fixed alternate artwork IDs for Dark Magician Girl, Dramatic Rescue, Familiar-Possessed - Aussa, Senju of the Thousand Hands and Stardust Dragon across archive data, deck imports, copy limits and native play. Restored Change of Heart’s March 29, 2002 TCG date from Starter Deck: Yugi.
+- Random decks check material counts against the final Main Deck. Balanced generation also reserves starters and summon enablers. Extra Deck checks recognize a conservative subset of legal procedures.
+- Saved AI decks keep their composition by default. Review proposed changes before resizing or supplementing a set. Your original deck stays in the workshop.
+- Choose Casual, Standard or Strategic independently of decision speed. Revised LP evaluation distinguishes the recipient, paid costs, mutual damage and uncertain outcomes.
+
+### Offline play and recovery
+
+- Solo ships with 4,136 playable cards and 368 dated sets. After installation the full archive and remote artwork are optional for dueling.
+- Saved duels and automatic checkpoints use IndexedDB transactions. Saved duels can export a JSON backup, preview it on another device and restore verified copies. Previous local storage is retained for rollback.
+- The game verifies rules and runtime files before starting. Replays also verify command identity, ordered cards and the native prompt state. Compatible older checkpoints retain their prior behavior.
+- New builds use content-based cache names. Incomplete upgrades preserve the installed release. Settings offers offline pack repair. The image cache now has count and estimated byte limits.
+
+See the [validation notes](docs/0.7-audit.md) for the tested scenarios and limits. Earlier releases are recorded in the [README](README.md#previous-test-releases).

@@ -280,10 +280,10 @@ test('resolved card movement updates the actual Graveyard stack and its public p
     grave.click();assert.match(r.modal.textContent,/Mystical Space Typhoon/);
   }finally{r.close();}
 });
-test('zone captions are absent while accessible names and occupied monster stats remain',async()=>{
+test('zone glyphs label empty slots while accessible names and occupied monster stats remain',async()=>{
   const r=await rig();try{
     const s=r.controller.getMatch(),card=put(s,0,monster);r.controller.refresh();
-    assert.equal(r.main.querySelector('.duel-slot-label'),null);assert.doesNotMatch(r.$('.duel-table').textContent,/SPELL \/ TRAP|Field Spell|Extra Deck|Graveyard/);
+    assert.equal(r.main.querySelector('.duel-slot-label'),null);assert.match(r.$('.duel-table').textContent,/Graveyard/);assert.ok(r.$('.duel-empty-mark svg'));
     assert.match(r.$('[data-motion-zone="0:monsters:1"]').getAttribute('aria-label'),/Monster Zone/);
     assert.match(r.$('[data-motion-zone="0:spells:0"]').getAttribute('aria-label'),/Spell \/ Trap Zone/);
     assert.match(r.$('[data-motion-zone="0:banished"]').getAttribute('aria-label'),/Your Banished/);

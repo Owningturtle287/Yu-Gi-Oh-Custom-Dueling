@@ -1,3 +1,4 @@
+import {lifeOutcome} from './life-effects.js';
 import {aiObservation,locate,attack,defense,monsters,backrow,monster,text,zoneOf,effectProfile,combatTraits,resourceValue,costValue,drawValue,handRemovalOptions} from './ai-knowledge.js';
 import {battleOutcome,battlePlan,incomingDamage} from './ai-combat.js';
 import {planTurn} from './ai-turn.js';
@@ -231,6 +232,15 @@ function scoreEffect(ctx,a){
       if(!amount){utility=-100000;break;}
       utility=foe.lp<=amount?100000:amount*.35-80;break;
     }
+    case 'life':{
+      const outcome=lifeOutcome(profile,{lp:p.lp,foeLP:foe.lp,defense:source.position==='defense'});
+      const loss=effectDamage(s,side,-outcome.self);
+      const damage=effectDamage(s,1-side,-outcome.foe);
+      if(loss+cost>=p.lp||outcome.risk>=p.lp-cost){utility=-100000;break;}
+      if(damage>=foe.lp){utility=100000;break;}
+      utility=(damage-loss+Math.max(0,outcome.self)-Math.max(0,outcome.foe))*.35-100-outcome.risk*.15;
+      break;
+    }
     case 'heal':utility=p.lp<2000?600:p.lp<4000?180:-120;break;
     case 'disruptHand':utility=foe.hand.length?850:-500;break;
     case 'handReset':{
@@ -460,7 +470,15 @@ export function rankAIActions(state,side=1,{planning=true,weights,learning}={}){
   return ranked;
 }
 export function chooseAIAction(state,side=1,options={}){
-  const ranked=rankAIActions(state,side,options),top=ranked[0];if(!top)return null;
+  const {difficulty='strategic'}=options;
+  const ranked=rankAIActions(state,side,{...options,planning:difficulty==='strategic'&&options.planning!==false}),top=ranked[0];
+  if(!top)return null;
+  if(difficulty==='casual'&&!state.choice&&!state.window&&top.score>0&&top.score<10000){
+    // A seeded novice occasionally misses a better ordinary play. Preserve
+    // compulsory choices, safety rejections and known lethal opportunities.
+    const alternatives=ranked.filter(r=>r.score>0&&r.score<10000).slice(0,3);
+    return alternatives[((state.seed^Math.imul(state.turn+1,31)^state.serial)>>>0)%alternatives.length].action;
+  }
   // Variety is confined to close, positive, ordinary plays. Required choices,
   // lethal lines, emergency defenses and target/cost selection stay exact.
   if(options.variety===false||state.choice||state.window||top.score>=10000||top.score<=0||!['SUMMON','SET','ACTIVATE','EFFECT','ATTACK'].includes(top.action.type))return top.action;

@@ -1,7 +1,8 @@
+import {nativeCode,limitName,cardIndex,withArt,reconcileDate} from './duel/card-identity.js';
 import { dateForBasis, cardReleaseDate, normalizeReleaseYear, releaseCutoff, releaseRangeFilter, availableInRange } from './era.js';
 import {MECHANICS,effectFlag,matchesMonsterFilters,matchesSpellTrapType} from './card-filters.js';
 export {MECHANICS} from './card-filters.js';
-export const VERSION = '0.6.1';
+export const VERSION = '0.7.0';
 export const SECTIONS = ['main', 'extra', 'side'];
 export const LIMITS = { main: 60, extra: 15, side: 15 };
 export const STORAGE_KEY = 'duel-atlas.decks.v1';
@@ -10,18 +11,19 @@ export const cardMechanics = card => MECHANICS.filter(m => card.type.toLowerCase
 export const isExtra = card => /Fusion|Synchro|XYZ|Xyz|Link/.test(card.type);
 // Only unconditional name clauses affect deck construction. Names that change
 // on the field/in the GY, and archetype membership clauses, remain separate.
-export const cardCopyName = card => String(card.desc || '').match(/^\s*\(This card(?:['’]s name)? is always treated as ["“]([^"”]+)["”]\.\)/i)?.[1] || card.name;
+export const cardCopyName = card => limitName(card) || String(card.desc || '').match(/^\s*\(This card(?:['’]s name)? is always treated as ["“]([^"”]+)["”]\.\)/i)?.[1] || card.name;
 export const deckCopyCount = (deck, card) => SECTIONS.reduce((total, section) => total + deck.sections[section].reduce((n, entry) => n + (cardCopyName(entry.card) === cardCopyName(card) ? entry.quantity : 0), 0), 0);
 export function normalizeCard(card) {
   if (!card || !Number.isSafeInteger(card.id) || card.id <= 0 || typeof card.name !== 'string' || typeof card.type !== 'string') throw new Error('Invalid card data.');
-  const fields = ['id', 'name', 'type', 'humanReadableCardType', 'frameType', 'desc', 'race', 'attribute', 'archetype', 'atk', 'def', 'level', 'linkval', 'linkmarkers', 'scale'];
+  const fields = ['id', 'releaseNote', 'name', 'type', 'humanReadableCardType', 'frameType', 'desc', 'race', 'attribute', 'archetype', 'atk', 'def', 'level', 'linkval', 'linkmarkers', 'scale'];
   const normalized = Object.fromEntries(fields.filter(k => card[k] !== undefined).map(k => [k, card[k]]));
   const hasEffect=effectFlag(card);if(hasEffect!==undefined)normalized.hasEffect=hasEffect;
   normalized.tcgDate = cardReleaseDate(card);
   normalized.ocgDate = cardReleaseDate(card, 'ocg');
   normalized.setNames = [...new Set(card.setNames || (card.card_sets || []).map(set => set.set_name))].filter(name => typeof name === 'string');
   normalized.card_images = (card.card_images || []).slice(0, 1).map(img => Object.fromEntries(['id', 'image_url', 'image_url_small'].filter(k => img[k] !== undefined).map(k => [k, img[k]])));
-  return normalized;
+  normalized.id = nativeCode(card.id);
+  return reconcileDate(normalized);
 }
 export function filterCards(cards, filters = {}) {
   const query = (filters.query || '').trim().toLocaleLowerCase();
@@ -62,11 +64,11 @@ export function addCard(deck, card, section = isExtra(card) ? 'extra' : 'main', 
   if (blocked.length) throw new Error(`${blocked.join(' / ')} is disabled in this deck’s Rules / Format.`);
   if (section === 'main' && isExtra(card)) throw new Error('This card belongs in the Extra Deck or Side Deck.');
   if (section === 'extra' && !isExtra(card)) throw new Error('Only Fusion, Synchro, Xyz, and Link monsters belong in the Extra Deck.');
-  const copies = SECTIONS.reduce((n, s) => n + (deck.sections[s].find(e => e.card.id === card.id)?.quantity || 0), 0);
-  if (copies >= 3 || !preserveExisting && deckCopyCount(deck, card) >= 3) throw new Error(`Copy limit reached: 3 copies of ${cardCopyName(card)} across Main, Extra, and Side Deck, including cards always treated as that name.`);
+  const copies = SECTIONS.reduce((n, s) => n + (deck.sections[s].find(e => nativeCode(e.card.id) === normalized.id)?.quantity || 0), 0);
+  if (copies >= 3 || !preserveExisting && deckCopyCount(deck, normalized) >= 3) throw new Error(`Copy limit reached: 3 copies of ${cardCopyName(card)} across Main, Extra, and Side Deck, including cards always treated as that name.`);
   if (totals(deck)[section] >= LIMITS[section]) throw new Error(`${section === 'main' ? 'Main' : section === 'extra' ? 'Extra' : 'Side'} Deck is full (${LIMITS[section]} cards).`);
   const next = structuredClone(deck);
-  const entry = next.sections[section].find(e => e.card.id === card.id);
+  const entry = next.sections[section].find(e => nativeCode(e.card.id) === normalized.id);
   if (entry) entry.quantity++;
   else next.sections[section].push({ card: normalized, quantity: 1 });
   return next;
@@ -154,15 +156,12 @@ export function exportYDK(deck) {
   const lines = ['#created by Duel Atlas v' + VERSION];
   for (const section of SECTIONS) {
     lines.push(section === 'side' ? '!side' : '#' + section);
-    for (const entry of deck.sections[section]) for (let n = 0; n < entry.quantity; n++) lines.push(String(entry.card.id));
+    for (const entry of deck.sections[section]) for (let n = 0; n < entry.quantity; n++) lines.push(String(nativeCode(entry.card.id)));
   }
   return lines.join('\n') + '\n';
 }
 export function importYDK(text, cards, name) {
-  const index = new Map(cards.map(card => [card.id, card]));
-  for (const card of cards) {
-    for (const image of card.card_images || []) if (image.id && !index.has(image.id)) index.set(image.id, card);
-  }
+  const index = cardIndex(cards);
   let deck = createDeck(name), section = null;
   const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
   if (lines.length > 1000) throw new Error('This YDK file is too large.');
@@ -171,9 +170,9 @@ export function importYDK(text, cards, name) {
     if (line === '#main' || line === '#extra' || line === '!side') { section = line.slice(1); continue; }
     if (!line || line.startsWith('#')) continue;
     if (!section || !/^\d+$/.test(line)) throw new Error(`Invalid YDK line: ${line.slice(0, 30)}`);
-    const card = index.get(Number(line));
+    const card = index.get(nativeCode(Number(line)));
     if (!card) throw new Error(`Card ID ${line} is not in the loaded archive. Nothing was imported.`);
-    deck = addCard(deck, card, section);
+    deck = addCard(deck, withArt(card,Number(line)), section);
   }
   if (!section) throw new Error('No deck sections found in this YDK file.');
   return deck;

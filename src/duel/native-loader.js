@@ -1,14 +1,37 @@
+import {digest} from './verify.js';
+import {rulesHash,runtimeHash} from '../../vendor/ocgcore/verified.js';
 let pending;
-export async function loadNativeRules({fetchImpl=fetch, wasmBinary}={}) {
-  const base=new URL('../../assets/rules/',import.meta.url);
-  const get=async path=>{const response=await fetchImpl(new URL(path,base));if(!response.ok)throw new Error('The offline rules pack could not load. Reload and retry.');return response.json();};
-  const manifest=await get('manifest.json'),scripts={},data={};
-  const runtimeResponse=await fetchImpl(new URL('../../vendor/ocgcore/runtime.json',import.meta.url));
-  if(!runtimeResponse.ok)throw new Error('The offline rules runtime manifest could not load. Reload and retry.');
-  const runtime=await runtimeResponse.json(),fingerprint=JSON.stringify({database:manifest.databaseRevision,scripts:manifest.scriptsRevision,files:manifest.files,runtime});
-  const compatibleFingerprints=(manifest.compatibleFingerprints||[]).filter(value=>{try{return JSON.stringify(JSON.parse(value).runtime)===JSON.stringify(runtime);}catch{return false;}});
-  await Promise.all(manifest.files.map(async file=>Object.assign(file.path.startsWith('scripts-')?scripts:data,await get(file.path))));
-  if(!wasmBinary){const response=await fetchImpl(new URL('../../vendor/ocgcore/lib/ocgcore.sync.wasm',import.meta.url));if(!response.ok)throw new Error('The offline rules runtime could not load. Reload and retry.');wasmBinary=new Uint8Array(await response.arrayBuffer());}
+const root=new URL('../../',import.meta.url);
+export async function loadNativeRules({fetchImpl=fetch, wasmBinary}={}){
+  async function verified(path,expected,provided){
+    try{
+      let bytes=provided;
+      if(!bytes){
+        const response=await fetchImpl(new URL(path,root));
+        if(!response.ok)throw Error('Missing file');
+        bytes=new Uint8Array(await response.arrayBuffer());
+      }
+      if(await digest(bytes)!==expected)throw Error('SHA-256 mismatch');
+      return bytes;
+    }catch(cause){throw Error('Cannot verify '+path+'. Reconnect and repair the offline pack in Settings.',{cause});}
+  }
+  const json=async(path,expected)=>JSON.parse(new TextDecoder().decode(await verified(path,expected)));
+  const manifest=await json('assets/rules/manifest.json',rulesHash);
+  const runtime=await json('vendor/ocgcore/runtime.json',runtimeHash);
+  const scripts={},data={};
+  const fingerprint=JSON.stringify({adapter:2,rulesHash,runtimeHash});
+  const legacy=JSON.stringify({database:manifest.databaseRevision,scripts:manifest.scriptsRevision,files:manifest.files,runtime});
+  const compatibleFingerprints=[legacy,...(manifest.compatibleFingerprints||[]).filter(value=>{
+    try{return JSON.stringify(JSON.parse(value).runtime)===JSON.stringify(runtime);}catch{return false;}
+  })];
+  await Promise.all([
+    ...manifest.files.map(async file=>Object.assign(file.path.startsWith('scripts-')?scripts:data,await json('assets/rules/'+file.path,file.sha256))),
+    ...Object.entries(runtime).map(async([path,hash])=>{
+      const wasm=path==='lib/ocgcore.sync.wasm';
+      const bytes=await verified('vendor/ocgcore/'+path,hash,wasm?wasmBinary:null);
+      if(wasm)wasmBinary=bytes;
+    })
+  ]);
   const module=await import('../../vendor/ocgcore/dist/index.js');
   const lib=await module.default({sync:true,wasmBinary,locateFile:name=>new URL('../../vendor/ocgcore/lib/'+name,import.meta.url).href});
   const records=new Map(Object.entries(data).map(([code,row])=>{

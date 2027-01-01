@@ -1,3 +1,4 @@
+import {nativeCode} from './card-identity.js';
 import {createAIMemory,observePublic,rememberCard,rememberMove,forgetShuffle,notePattern} from './ai-memory.js';
 import { defaultNativeRules } from './native-loader.js';
 import { findCard, PHASES, PHASE_LABELS } from './engine.js';
@@ -35,7 +36,7 @@ export function nativeSeed(seed,version=2){
 // public events and field queries into the existing arena's presentation model.
 export function createNativeBackend({rules=defaultNativeRules}={}) {
   const matches=new Map();let nextMatch=0;
-  async function createMatch(decks,{seed=freshSeed(),randomVersion=3,rulesVersion=3,promptVersion=2,revealVersion=2,identityVersion=2,first=0,lp=8000,cards=[],eligibility=[],openingHands=null,initialFields=null}={}) {
+  async function createMatch(decks,{seed=freshSeed(),randomVersion=3,rulesVersion=3,promptVersion=2,revealVersion=2,identityVersion=2,first=0,lp=8000,cards=[],eligibility=[],openingHands=null,initialFields=null,codeVersion=2}={}) {
     if(![1,2].includes(identityVersion))throw new Error('Unsupported saved duel identity version.');
     if(![1,2,3].includes(randomVersion))throw new Error('Unsupported saved duel randomness version.');
     if(![1,2,3].includes(rulesVersion))throw new Error('Unsupported saved duel rules version.');
@@ -44,10 +45,10 @@ export function createNativeBackend({rules=defaultNativeRules}={}) {
     const pack=await rules(),{module:m,lib,records}=pack;
     const scripts=rulesVersion===1?{...pack.scripts,'c16768387.lua':pack.scripts['c16768387.lua'].replace('Duel.SortDecktop(tp,tp,ac)','Duel.SortDecktop(tp,tp,ct)')}:pack.scripts;
     const api=new Map([...cards,...(openingHands||[]).flat(),...(initialFields||[]).flatMap(p=>Object.values(p).flat().filter(Boolean).map(c=>c.card)),...decks.flatMap(d=>[...d.main,...d.extra])].map(c=>[c.id,c]));
-    const byName=new Map([...records.values()].map(r=>[r.name,r]));
+    if(![1,2].includes(codeVersion))throw Error('Unsupported native card identity revision.');
     const canonical=new Map(),preferred=new Map();
     for(const card of api.values()){
-      const record=records.get(card.id)||byName.get(card.name);
+      const record=records.get(codeVersion===1&&records.has(card.id)?card.id:nativeCode(card.id));
       canonical.set(card.id,record?.code||card.id);preferred.set(record?.code||card.id,card);
     }
     const cardReader=code=>{
@@ -59,7 +60,7 @@ export function createNativeBackend({rules=defaultNativeRules}={}) {
     const handle=lib.createDuel({flags:(rulesVersion>=3?m.OcgDuelMode.MODE_MR5&~m.OcgDuelMode.EMZONE:m.OcgDuelMode.MODE_MR5)|m.OcgDuelMode.TCG_SEGOC_NONPUBLIC|m.OcgDuelMode.TCG_SEGOC_FIRSTTRIGGER,seed:nativeSeed(seed,randomVersion),team1:{startingLP:lp,startingDrawCount:openingHands?0:5,drawCountPerTurn:1},team2:{startingLP:lp,startingDrawCount:openingHands?0:5,drawCountPerTurn:1},cardReader,scriptReader:name=>scripts[name]||null,errorHandler:(_type,text)=>errors.push(text)});
     if(!handle)throw new Error('The duel rules engine could not start.');
     const id='native-'+(++nextMatch),r={id,...pack,handle,api,preferred,canonical,cardReader,first,errors,reply:new Map(),epoch:0,promptSequence:0,revealSequence:0,uid:0,prompt:null,selected:[],lastAttack:null,hint:'Choose cards',sourceUid:null};
-    r.bootstrap=structuredClone({decks,options:{seed,randomVersion,rulesVersion,promptVersion,revealVersion,identityVersion,first,lp,eligibility,openingHands,initialFields}});r.history=[];r.identities=new Map();
+    r.bootstrap=structuredClone({decks,options:{seed,codeVersion,randomVersion,rulesVersion,promptVersion,revealVersion,identityVersion,first,lp,eligibility,openingHands,initialFields}});r.history=[];r.identities=new Map();
     r.life=[lp,lp];
     r.reason=Object.fromEntries([...scripts['constant.lua'].matchAll(/^REASON_(\w+)\s*=\s*(0x[\da-f]+|\d+)/gmi)].map(([,key,value])=>[key,Number(value)]));
     r.side=team=>team===0?first:1-first;r.team=side=>side===first?0:1;
@@ -488,7 +489,7 @@ export function createNativeBackend({rules=defaultNativeRules}={}) {
     if(action.type==='SURRENDER'){r.history.push({side,index:-1,type:action.type});r.state.winner=1-side;log(r,who(side)+' surrendered.','victory');return r.state;}
     const legal=legalActions(state,side).find(a=>action.id?a.id===action.id:a.type===action.type),reply=legal&&r.reply.get(legal.id);
     if(!reply)throw new Error('That selection is no longer legal.');
-    r.history.push({side,index:legalActions(state,side).indexOf(legal),type:legal.type});if(legal.coinCall)r.coinCall=legal.coinCall;
+    r.history.push({side,index:legalActions(state,side).indexOf(legal),type:legal.type,command:commandKey(legal)});if(legal.coinCall)r.coinCall=legal.coinCall;
     if(reply.stage){const {kind,index}=reply.stage;if(kind==='toggle')r.selected=r.selected.includes(index)?r.selected.filter(i=>i!==index):r.prompt.type===r.module.OcgMessageType.SELECT_CARD&&r.prompt.max===1?[index]:[...r.selected,index];else if(kind==='reset')r.selected=[];else r.selected.push(index);actions(r);return r.state;}
     if(legal.uid&&['ACTIVATE','EFFECT','SUMMON'].includes(legal.type))r.sourceUid=legal.uid;
     if(r.prompt.type===r.module.OcgMessageType.SELECT_CHAIN&&r.prompt.forced&&legal.type==='ACTIVATE'){const item=r.prompt.selects[reply.response.index],card=sourceAt(r,item);r.automaticSource={uid:card?.uid,card:descriptor(r,item.code),side};}
@@ -499,12 +500,12 @@ export function createNativeBackend({rules=defaultNativeRules}={}) {
     catch(error){r.failed=true;error.duelAdvanced=true;throw error;}
   }
   function destroyMatch(state){const r=matches.get(state?.runtimeId);if(r){r.lib.destroyDuel(r.handle);matches.delete(r.id);}}
-  function exportMatch(state){const r=matches.get(state?.runtimeId);if(!r||r.failed)throw new Error('This duel is no longer available. Restore its last checkpoint.');return {version:1,presentationRevision:4,queryRevision:2,revision:r.manifest.scriptsRevision,rulesFingerprint:r.fingerprint,...structuredClone(r.bootstrap),history:structuredClone(r.history),checkpoint:checkpoint(state)};}
+  function exportMatch(state){const r=matches.get(state?.runtimeId);if(!r||r.failed)throw new Error('This duel is no longer available. Restore its last checkpoint.');return {version:1,presentationRevision:4,queryRevision:2,revision:r.manifest.scriptsRevision,rulesFingerprint:r.fingerprint,...structuredClone(r.bootstrap),history:structuredClone(r.history),checkpoint:checkpoint(state),protocol:2,detail:replayDetail(r)};}
   async function restoreMatch(save,{cards=[]}={}){
     if(save?.version!==1||!Array.isArray(save.history)||save.history.length>100000)throw new Error('This saved duel is invalid.');
     const pack=await rules();if(save.revision!==pack.manifest.scriptsRevision)throw new Error('This saved duel uses a different rules pack.');
     if(save.rulesFingerprint&&save.rulesFingerprint!==pack.fingerprint&&!pack.compatibleFingerprints?.includes(save.rulesFingerprint))throw new Error('This saved duel uses a different card database or rules runtime.');
-    let state=await createMatch(save.decks,{...save.options,randomVersion:save.options?.randomVersion??1,rulesVersion:save.options?.rulesVersion??1,promptVersion:save.options?.promptVersion??1,revealVersion:save.options?.revealVersion??1,identityVersion:save.options?.identityVersion??1,cards});
+    let state=await createMatch(save.decks,{...save.options,codeVersion:save.options?.codeVersion??1,randomVersion:save.options?.randomVersion??1,rulesVersion:save.options?.rulesVersion??1,promptVersion:save.options?.promptVersion??1,revealVersion:save.options?.revealVersion??1,identityVersion:save.options?.identityVersion??1,cards});
     const legacy=![2,3,4].includes(save.presentationRevision);
     const acknowledgeLegacyLists=()=>{
       while((legacy&&state.reveals?.[0]?.presentationOnly)||(![3,4].includes(save.presentationRevision)&&state.reveals?.[0]?.deckTop)){const reveal=state.reveals[0];state=applyAction(state,legalActions(state,reveal.viewer)[0],reveal.viewer);}
@@ -513,15 +514,31 @@ export function createNativeBackend({rules=defaultNativeRules}={}) {
       for(let i=0;i<save.history.length;i++){
         const entry=save.history[i];acknowledgeLegacyLists();
         const action=entry.type==='SURRENDER'?{type:'SURRENDER'}:legalActions(state,entry.side)[entry.index];
-        if(!action||action.type!==entry.type)throw new Error('Saved duel replay did not match its recorded choices.');
+        if(!action||action.type!==entry.type||entry.command!==undefined&&entry.command!==commandKey(action))throw new Error('Saved duel replay did not match its recorded choices.');
         state=applyAction(state,action,entry.side);if(i%100===99)await new Promise(resolve=>setTimeout(resolve,0));
       }
       acknowledgeLegacyLists();
-      if(checkpoint(state)!==savedCheckpoint(save,state))throw new Error('Saved duel verification failed.');return state;
+      if(checkpoint(state)!==savedCheckpoint(save,state)||save.protocol!==undefined&&(save.protocol!==2||save.detail!==replayDetail(matches.get(state.runtimeId))))throw new Error('Saved duel verification failed.');return state;
     }catch(error){destroyMatch(state);throw error;}
 
   }
   return {createMatch,applyAction,legalActions,stats,findCard,destroyMatch,chooseAIAction,exportMatch,restoreMatch};
+}
+// Stable semantic fields only. Runtime handles, translated prompts and log
+// serials are presentation details, and can change between sessions.
+const stableUid=value=>typeof value==='string'?value.replace(/^native-\d+-c/,'c'):value;
+function commandKey(a){
+  return JSON.stringify([a.type,stableUid(a.uid),stableUid(a.target),a.set,a.special,a.yes,a.position,a.value,a.finish,a.cancel,a.selected,a.effectIndex,a.coinCall]);
+}
+function replayDetail(r){
+  const s=r.state;
+  return JSON.stringify({
+    decks:r.bootstrap.decks.map(d=>[d.main,d.extra].map(zone=>zone.map(c=>c.id))),
+    battle:s.battleStep,normal:s.normalSummons,selection:r.selected,prompt:r.prompt,
+    chain:s.chain.map(c=>[c.side,stableUid(c.uid),c.card?.id,c.negated,c.disabled]),
+    cards:cardsIn(s).map(c=>[c.coreCode,stableUid(c.uid),c.owner,c.controller,c.disabled,c.counters,c.currentType,c.currentLevel,c.currentRace,c.currentAttribute]),
+    actions:s.actions.map(list=>list.map(commandKey))
+  },(_,value)=>typeof value==='bigint'?String(value):value);
 }
 function checkpoint(s){return JSON.stringify({turn:s.turn,active:s.active,phase:s.phase,winner:s.winner,players:s.players.map(p=>({lp:p.lp,zones:[...names.map(n=>p[n]),[p.field]].map(zone=>zone.map(c=>c?{id:c.coreCode,face:c.faceUp,position:c.position,stats:c.currentStats}:null))})),actions:s.actions.map(list=>list.map(a=>[a.type,a.label,a.selected,a.finish,a.cancel]))});}
 function savedCheckpoint(save,state){

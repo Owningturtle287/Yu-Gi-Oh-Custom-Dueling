@@ -1,3 +1,5 @@
+import {compass} from './duel/arena-art.js';
+import {loadSoloCatalog,reconcilePool} from './duel/solo-catalog.js';
 import {radioGroup,permissionGroup,choicePanels,choices,mountChoices,radioValue,paintChoices} from './menu-controls.js';
 import {createShowcase} from './home-showcase.js';
 import {publicationHTML,cardFactsHTML,battleStatsHTML} from './card-details.js';
@@ -25,7 +27,20 @@ try { cache = browserCardCache(); } catch { /* API browsing can work without Ind
 let toastTimer, gridObserver, gridFrame, previousFocus, detailCard, cardRequest;
 let duelDesign = null, homeShowcase;
 const deckView = {query:'',category:'All',sort:'type'};
-const solo = createSoloController({ main, modal, getCards: () => state.cards, getDecks: () => state.decks, getStatus: () => state.cardStatus, showDialog, dialogHeader, closeDialog, toast,
+let snapshot,soloCards,soloRequest;
+function prepareSolo(){
+  if(soloRequest)return soloRequest;
+  soloRequest=loadSoloCatalog().then(result=>{
+    snapshot=result;
+    soloCards=state.cards.length?reconcilePool(result.cards,state.cards):result.cards;
+    if(state.route==='solo'&&!solo.hasLiveMatch())solo.refresh();
+  }).catch(()=>{
+    soloRequest=null;
+    if(!state.cards.length)requestArchive();
+  });
+  return soloRequest;
+}
+const solo = createSoloController({ main, modal, getSnapshot:()=>snapshot,getCards: () => soloCards||state.cards, getDecks: () => state.decks, getStatus: () => soloCards?'ready':state.cardStatus, showDialog, dialogHeader, closeDialog, toast,
   onExit: () => navigate('home'),
   onDesign: (side, deck, eligibility) => confirmReplace(() => {
     duelDesign = side;
@@ -42,11 +57,12 @@ const imageURL = (card, small = false) => {
 };
 const imageTag = (card, small = false, className = '') => {
   const url = imageURL(card, small);
-  return url ? `<img class="${className}" src="${escape(url)}" alt="${escape(card.name)} card" loading="lazy" decoding="async">` : `<span class="image-fallback ${className}" aria-label="Card image unavailable">${icon('deck')}</span>`;
+  return url ? `<img class="${className}" src="${escape(url)}" alt="${escape(card.name)} card" data-fallback-name="${escape(card.name)}" data-kind="${cardAccent(card)}" loading="lazy" decoding="async">` : `<span class="image-fallback atlas-card-fallback ${className}" data-kind="${cardAccent(card)}" aria-label="Card image unavailable">${escape(card.name)}</span>`;
 };
 function toast(message, error = false) {
   const element = $('#toast');
   clearTimeout(toastTimer);
+  delete element.dataset.pack;
   element.textContent = message;
   element.classList.toggle('error', error);
   element.hidden = false;
@@ -73,7 +89,11 @@ document.addEventListener('error', event => {
     placeholder.className = 'image-fallback ' + event.target.className;
     placeholder.dataset.failedImage = event.target.getAttribute('src');
     placeholder.setAttribute('aria-label', 'Card image unavailable');
-    placeholder.innerHTML = icon('deck');
+    if(event.target.dataset.fallbackName){
+      placeholder.dataset.kind=event.target.dataset.kind;
+      placeholder.classList.add('atlas-card-fallback');
+      placeholder.textContent=event.target.dataset.fallbackName;
+    }else placeholder.innerHTML = icon('deck');
     event.target.replaceWith(placeholder);
   }
 }, true);
@@ -92,18 +112,19 @@ function navigate(route, focus = true) {
   if (state.route === 'archive') renderArchive();
   if (state.route === 'decks') renderDeck();
   if (state.route === 'multiplayer') renderMultiplayer();
-  if (state.route === 'solo') solo.enter();
+  if (state.route === 'solo') {solo.enter();prepareSolo();}
+  if (['decks','archive'].includes(state.route)&&state.cardStatus==='loading')requestArchive();
   if (focus) main.focus({ preventScroll: true });
 }
 function renderHome() {
   homeShowcase?.destroy();
-  const archiveStatus = state.cardStatus === 'ready' ? `${state.cards.length.toLocaleString()} cards ${state.source === 'api' ? 'in your archive' : 'available from cache'}` : state.cardStatus === 'loading' ? 'Preparing your card archive…' : 'Archive unavailable · open to retry';
+  const archiveStatus = state.cardStatus === 'ready' ? `${state.cards.length.toLocaleString()} cards ${state.source === 'api' ? 'in your archive' : 'available from cache'}` : state.cardStatus === 'loading' ? 'Classic cards ready for Solo' : 'Archive unavailable · open to retry';
   main.innerHTML = `<section class="screen home" aria-label="Home">
     <div class="home-hero card-showcase" aria-label="Classic card artwork"><h1 class="sr-only">Duel Atlas</h1><div class="showcase-fallback" aria-hidden="true"><img src="./assets/emblem.svg" alt=""></div><img class="showcase-image" alt=""><img class="showcase-image" alt=""><div class="showcase-shade"></div><div class="showcase-top"><span class="eyebrow">THE DUELIST’S GALLERY</span><span class="showcase-edition">1996 — ${ERA_YEAR}</span></div><div class="showcase-bottom"><div><span class="showcase-type">A WORLD OF DUELS</span><strong class="showcase-name">Duel Atlas</strong></div><div class="showcase-controls"><button type="button" data-showcase-pause aria-label="Pause artwork slideshow">Ⅱ</button><button type="button" data-showcase-next aria-label="Next card artwork">→</button></div></div></div>
     <div class="home-paths"><div class="home-status"><span class="status-dot"></span><span>${escape(archiveStatus)}<small>${state.decks.length} saved deck${state.decks.length === 1 ? '' : 's'}</small></span></div><div class="section-label"><span>CHOOSE YOUR PATH</span><span>THROUGH ${ERA_YEAR}</span></div><div class="home-grid">
-      <button class="launch-card solo-launch-card" data-route="solo">${icon('solo')}<span class="arrow" aria-hidden="true">↗</span><span class="soon-label">PLAY SOLO</span><strong>Enter the arena</strong><small>Classic cards. A strategic rival.</small></button>
+      <button class="launch-card solo-launch-card" data-route="solo">${icon('solo')}<span class="arrow" aria-hidden="true">↗</span><span class="soon-label">PLAY SOLO</span><strong>Enter the arena</strong><small>2010 card pool · Modern rules</small><span class="arena-preview" aria-hidden="true">${compass}</span></button>
       <button class="launch-card archive-launch" data-route="archive">${icon('archive')}<span class="arrow" aria-hidden="true">↗</span><strong>Card Archive</strong><small>Find your next ace</small></button>
-      <button class="launch-card" data-route="decks">${icon('deck')}<span class="arrow" aria-hidden="true">↗</span><strong>Deck Builder</strong><small>Craft your strategy</small></button>
+      <button class="launch-card" data-route="decks">${icon('deck')}<span class="arrow" aria-hidden="true">↗</span><strong>Deck Builder</strong><small>Craft your strategy</small><span class="home-deck-fan" aria-hidden="true"><i></i><i></i><i></i></span></button>
       <button class="launch-card coming" data-route="multiplayer">${icon('people')}<strong>Multiplayer</strong><span class="soon-label">COMING SOON</span></button>
     </div></div>
   </section>`;
@@ -175,7 +196,7 @@ function renderGrid() {
   const panel = $('#archive-panel'), grid = $('#virtual-grid');
   if (!panel || !grid) return;
   const width = grid.clientWidth || panel.clientWidth || 350;
-  const { columns, gap, tileWidth, tileHeight, stride } = cardGridLayout(width);
+  const { columns, gap, tileWidth, tileHeight, stride } = cardGridLayout(width,panel.clientHeight);
   const startRow = Math.max(0, Math.floor(panel.scrollTop / stride) - 1);
   const endRow = Math.min(Math.ceil(state.filtered.length / columns), Math.ceil((panel.scrollTop + (panel.clientHeight || 500)) / stride) + 1);
   grid.style.height = `${Math.ceil(state.filtered.length / columns) * stride - gap}px`;
@@ -203,7 +224,12 @@ async function requestArchive(force = false) {
   if (state.route === 'home') renderHome();
   cardRequest = (async () => {
     try {
-      const result = await loadCards({ cache, force });
+      const result = await loadCards({ cache, force, onStale:cached=>{
+        state.cards=cached.cards;state.cardIndex=new Map(state.cards.map(c=>[c.id,c]));
+        state.cardStatus='ready';state.source='cache';
+        if(['archive','decks'].includes(state.route))updateArchive();
+      } });
+      if(snapshot)soloCards=reconcilePool(snapshot.cards,result.cards);
       state.cards = result.cards; state.cardIndex = new Map(result.cards.map(c => [c.id, c]));
       state.decks = state.decks.map(deck => hydrateDeckDates(deck, state.cardIndex));
       state.draft = hydrateDeckDates(state.draft, state.cardIndex);
@@ -217,7 +243,7 @@ async function requestArchive(force = false) {
       cardRequest = null;
       if (state.route === 'archive' || state.route === 'decks') updateArchive();
       if (state.route === 'home') renderHome();
-      if (state.route === 'solo') solo.refresh();
+      if (state.route === 'solo'&&!solo.hasLiveMatch()) solo.refresh();
     }
   })();
   return cardRequest;
@@ -489,7 +515,7 @@ function showInstall() {
   if ($('#install-now')) $('#install-now').onclick = async () => { await installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; showInstall(); };
 }
 function showSettings() {
-  showDialog(`${dialogHeader('App settings')}<section class="settings-card"><h3>On this device</h3><p>${state.decks.length} saved decks · archive refreshes daily</p><button data-action="refresh-settings">Refresh archive</button><button data-action="backup-all">Back up all decks</button></section>${state.storageWarning?`<p class="inline-error">${escape(state.storageWarning)}</p>`:''}${state.storageError ? '<p class="inline-error">Browser storage could not be read. Back up the saved data before fixing or clearing it in browser settings.</p>' : ''}<button data-action="close">Done</button>`, 'settings-body');
+  showDialog(`${dialogHeader('App settings')}<section class="settings-card"><h3>On this device</h3><p>${state.decks.length} saved decks · archive refreshes daily</p><button data-action="refresh-settings">Refresh archive</button><button data-action="repair-pack">Repair offline Solo pack</button><button data-action="backup-all">Back up all decks</button></section>${state.storageWarning?`<p class="inline-error">${escape(state.storageWarning)}</p>`:''}${state.storageError ? '<p class="inline-error">Browser storage could not be read. Back up the saved data before fixing or clearing it in browser settings.</p>' : ''}<button data-action="close">Done</button>`, 'settings-body');
 }
 function showAbout() {
   showDialog(`${dialogHeader('About Duel Atlas')}<span class="pill gold">v${VERSION} · FUNCTIONALITY TEST</span><p>Explore the full archive, build local decks and play Solo with the supported ${ERA_YEAR} TCG pool. Multiplayer is coming later.</p><p>Solo uses current card text and modern turn rules. Open Solo → Rules & cards for supported cards and limits.</p><p>Data and official card art: <a href="https://ygoprodeck.com/api-guide/" target="_blank" rel="noopener noreferrer">YGOPRODeck</a>. An independent fan app, unaffiliated with Konami. Card names and images belong to their rights holders; Duel Atlas branding is original.</p><p>Rules powered by <a href="https://github.com/n1xx1/ocgcore-wasm">ocgcore-wasm</a>, <a href="https://github.com/edo9300/ygopro-core">EDOPro</a> and <a href="https://github.com/ProjectIgnis/CardScripts">Project Ignis</a>. <a href="./assets/rules/THIRD_PARTY_NOTICES.md">Licenses & source</a>.</p><button data-action="close">Done</button>`, 'about-body');
@@ -517,6 +543,11 @@ const actions = {
  'export-json': () => download(exportJSON(state.draft), safeFilename() + '.json'),
  'export-ydk': () => download(exportYDK(state.draft), safeFilename() + '.ydk', 'text/plain'),
  import: () => $('#import-file').click(), install: showInstall, settings: showSettings, about: showAbout,
+ 'repair-pack':async()=>{
+   const worker=(await navigator.serviceWorker?.getRegistration())?.active;
+   if(!worker){toast('Offline installation unavailable. Reconnect and reload the game.',true);return;}
+   closeDialog();toast('Checking offline Solo files…');worker.postMessage({type:'repair-pack'});
+ },
  'refresh-settings': () => { closeDialog(); navigate('archive'); requestArchive(true); },
  'backup-all': () => {
    try { download(JSON.stringify({ version: 1, ...(state.storageError?{decks:[],rawStorage:localStorage.getItem(STORAGE_KEY)}:readDeckStore(localStorage)) }, null, 2), 'duel-atlas-all-decks.json'); }
@@ -557,8 +588,13 @@ window.addEventListener('beforeunload', event => { solo.persistRecovery();if (st
 document.querySelectorAll('[data-icon]').forEach(element => element.innerHTML = icon(element.dataset.icon));
 navigate(location.hash.slice(1) || 'home', false);
 if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener?.('message',event=>{
+    if(event.data?.type==='atlas-pack'&&!solo.hasLiveMatch()){
+      toast(event.data.message);
+      $('#toast').dataset.pack='true';
+    }
+  });
   navigator.serviceWorker.register('./sw.js').catch(() => toast('Offline app installation is unavailable in this browser session.', true));
 }
-requestArchive();
 // Exposed only as an ES module export for DOM integration tests; no global debug API.
 export { state, navigate, requestArchive };

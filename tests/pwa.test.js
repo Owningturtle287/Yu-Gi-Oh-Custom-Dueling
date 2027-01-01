@@ -107,3 +107,36 @@ test('quota recovery evicts old artwork even when the cache has fewer than 800 e
  runInNewContext(await readFile(new URL('../sw.js',import.meta.url),'utf8'),{self,caches:{open:async()=>cache},URL,Map,Set,Date,Promise,Request,Response,setTimeout,fetch:async()=>new Response('live')});
  let pending;const url='https://images.ygoprodeck.com/images/cards_small/89631139.jpg';listeners.fetch({request:new Request(url),respondWith:p=>pending=p});assert.equal(await (await pending).text(),'live');assert.equal(puts,2);assert.deepEqual([...entries.keys()],[url]);
 });
+
+test('one missing Solo shard leaves the shell usable and prevents replacing the last complete release',async()=>{
+  const scope='https://example.com/duel/',listeners={},removed=[],downloads=[],messages=[];
+  const self={registration:{scope},addEventListener:(name,handler)=>listeners[name]=handler,
+    clients:{matchAll:async()=>[{url:scope,postMessage:m=>messages.push(m.message)}]}};
+  let previous=false,broken=true;
+  const old='duel-atlas:'+scope+':shell-before';
+  const caches={
+    open:async()=>({addAll:async requests=>{
+      const pack=requests.some(r=>r.url.endsWith('/solo/pool-1.json'));
+      downloads.push(pack?'rules':'shell');
+      for(const r of requests)if(r.url!==scope)assert.match(r.integrity,/^sha256-/);
+      if(pack&&broken)throw Error('Missing shard');
+    }}),
+    keys:async()=>previous?[old]:[],delete:async k=>removed.push(k)
+  };
+  runInNewContext(await readFile(new URL('../sw.js',import.meta.url),'utf8'),{self,caches,URL,Map,Set,Date,Promise,Request,Response,setTimeout});
+  function send(type){
+    let work;listeners[type]({data:{type:'repair-pack'},waitUntil:p=>work=p});return work;
+  }
+  await send('install');
+  assert.deepEqual(downloads,['shell','rules']);
+  assert.match(messages.at(-1),/incomplete/);
+  previous=true;
+  await assert.rejects(send('install'),/Missing shard/);
+  await assert.rejects(send('message'),/Missing shard/);
+  assert.deepEqual(removed,[]);
+  broken=false;
+  await send('install');
+  await send('activate');
+  assert.deepEqual(removed,[old]);
+  assert.match(messages.at(-1),/pack ready/);
+});

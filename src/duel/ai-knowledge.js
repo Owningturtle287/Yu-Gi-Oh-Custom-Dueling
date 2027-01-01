@@ -1,3 +1,4 @@
+import {lifeProfile} from './life-effects.js';
 // Decision hints, never rulings. The native core alone supplies legal actions
 // and resolves effects. Unknown text receives a conservative, typed fallback.
 import {memoryFor,knownCard} from './ai-memory.js';
@@ -68,6 +69,8 @@ export function effectProfile(card,detail=''){
   const named=profiles.get(card.name);if(named)return {...named};
   const rule=effects[card.name];if(rule&&ops[rule.op])return {...rule,intent:ops[rule.op]};
   const t=(detail&&!/Choose an effect|Activate this effect|Continue\?/i.test(detail)?detail:card.desc||'').replace(/\s+/g,' ');
+  const specific=lifeProfile(card,'');
+  if(specific)return specific;
   // Prefer the activation's described operation over incidental words in a cost.
   const resolution=t.split(';').at(-1);
   if(/negate (?:the activation|that effect|the effect|it)/i.test(resolution))return {intent:'negate'};
@@ -78,8 +81,8 @@ export function effectProfile(card,detail=''){
   if(/\bdestroy\b|\bbanish\b.*(?:target|monster|card)/i.test(resolution))return {intent:card.race==='Equip'?'harmfulEquip':'removal'};
   if(/draw \d+ cards?/i.test(resolution))return {intent:'draw'};
   if(/add.*(?:hand|Deck)|return.*(?:GY|Graveyard).*hand/i.test(resolution))return {intent:'search'};
-  const damage=resolution.match(/(?:inflict|take|gains?) (\d+) (?:damage|LP|Life Points)/i);
-  if(damage)return {intent:/inflict/.test(damage[0])?'burn':'heal',amount:Number(damage[1])};
+  const life=lifeProfile(card,resolution);
+  if(life)return life;
   if(card.race==='Equip')return {intent:/loses|decrease/i.test(resolution)?'harmfulEquip':'equip',atk:Number(resolution.match(/(?:gains?|increase\S*) (\d+) ATK/i)?.[1]||300)};
   if(card.race==='Field')return {intent:'field'};
   if(/gains? (\d+) ATK/i.test(resolution))return {intent:'boost',atk:Number(resolution.match(/gains? (\d+) ATK/i)[1])};
