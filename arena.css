@@ -252,3 +252,81 @@
 .duel-table[data-wide=true] .duel-chain-rack { top:66px; bottom:84px }
 /* An install status from setup shouldn't obscure the opening hand. */
 .duel-playing #toast[data-pack=true] { display:none }
+
+/* Carry the arena's compass onto the launch screen. Decorative art must
+   never intercept a tap or participate in layout. */
+.home .launch-card { isolation:isolate }
+.arena-preview,.home-deck-fan,.home .archive-launch:before {
+  position:absolute; z-index:-1; pointer-events:none;
+}
+.arena-preview { width:48%; right:-8%; top:50%; transform:translateY(-50%); color:#ebce80; opacity:.36 }
+.arena-preview svg { width:100% }
+.home .solo-launch-card { text-shadow:0 1px 5px #0b281f }
+.home .archive-launch:before {
+  content:""; inset:0; background:linear-gradient(60deg,#102923 15%,#10292322 100%),url("./assets/menu-art/black-rose.jpg") 60% 32%/cover;
+  opacity:.45;
+}
+.home-deck-fan { right:4%; top:9%; width:40%; height:65%; opacity:.72 }
+.home-deck-fan i {
+  position:absolute; inset:0; margin:auto; width:60%; aspect-ratio:.686;
+  background:url("./assets/card-back.jpg") center/cover; border:1px solid #edc477;
+  box-shadow:0 2px 10px #00150eaa; border-radius:4%; transform-origin:bottom center;
+}
+.home-deck-fan i:first-child { transform:rotate(-24deg) }
+.home-deck-fan i:nth-child(2) { transform:rotate(-7deg) }
+.home-deck-fan i:last-child { transform:rotate(12deg) }
+@media(min-width:920px) and (min-height:590px){
+  .home .home-paths .home-status { font-size:13px; gap:12px; margin:4px }
+  .home .home-paths .home-status small { font-size:12px; margin-top:4px }
+  .home .home-paths .section-label,.home .home-paths .section-label span { font-size:11px; color:#c6cbb3 }
+  .home .home-paths { gap:14px }
+  .home .home-grid { gap:14px; grid-template-rows:1.2fr 1fr 48px }
+  .home .home-grid .launch-card:not(.coming) { padding:22px; justify-content:flex-end }
+  .home .home-grid .launch-card>svg { position:static; transform:none; margin:0 0 auto }
+  .home .home-grid .coming>svg { margin:0 }
+  .home .home-grid .launch-card strong { font-size:clamp(21px,1.85vw,31px) }
+  .home .home-grid .coming strong { font-size:16px }
+  .home .home-grid .launch-card small { font-size:14px; font-weight:400; color:#d2e0d2 }
+  .home .home-grid .solo-launch-card strong { font-size:clamp(30px,2.8vw,54px) }
+  .home .home-grid .solo-launch-card>svg { width:42px; height:42px }
+  .home .home-grid .solo-launch-card .soon-label { font-size:11px; letter-spacing:2px }
+  .home .home-grid .arrow { font-size:23px; color:#f4d993 }
+  .home .archive-launch { text-shadow:0 2px 6px #040e0b }
+  .home .card-showcase .showcase-caption h2 { font-size:clamp(30px,2.6vw,46px) }
+}
+@media(max-height:589px),(max-width:919px){
+  .home-deck-fan { opacity:.22; top:0 }
+  .arena-preview { opacity:.24 }
+}
+@media(prefers-reduced-motion:no-preference) and (hover:hover) {
+  .arena-preview svg,.home-deck-fan { transition:transform .5s ease }
+  .solo-launch-card:is(:focus-visible,:hover) .arena-preview svg { transform:rotate(20deg) scale(1.1) }
+  .launch-card:is(:focus-visible,:hover) .home-deck-fan { transform:translateY(-4%) rotate(6deg) }
+}
+/* Give both controls their own tap surface even in narrow four-column
+   trays. Only use the full 44px size when it fits without hiding the card. */
+.card-workspace :is(.card-tile,.tray-card) { container-type:inline-size }
+.card-workspace .quick-controls { right:2px; gap:2px }
+.card-workspace .quick-controls button {
+  --tap:clamp(24px,44cqw,44px);
+  width:var(--tap); height:var(--tap); min-width:var(--tap); min-height:var(--tap);
+  font-size:clamp(17px,24cqw,23px); border-radius:6px
+}
+@media(min-width:920px) and (min-height:590px) {
+  .card-workspace .deck-tray { grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); gap:8px }
+  .card-workspace :is(.card-inspect,.deck-inspect) strong { font-size:12px }
+  .card-workspace .copy-count { font-size:12px; min-width:24px; height:21px; padding:2px 4px }
+}
+html:not(.duel-playing) .image-fallback.atlas-card-fallback {
+  --hue:25; padding:6%; box-sizing:border-box; overflow:hidden; overflow-wrap:anywhere;
+  background:radial-gradient(ellipse at 50% 0,hsl(var(--hue) 34% 32%),hsl(var(--hue) 40% 14%) 92%);
+  box-shadow:inset 0 0 0 2px hsl(var(--hue) 54% 70%),inset 0 0 0 4px #0c151f;
+  display:flex; align-items:center; justify-content:center; color:#fff8e4;
+  text-align:center; font:600 22px/1.18 Georgia,serif
+}
+html:not(.duel-playing) .card-workspace .atlas-card-fallback {
+  font-size:clamp(9px,12cqw,17px); padding-bottom:clamp(24px,44cqw,44px)
+}
+html:not(.duel-playing) .atlas-card-fallback[data-kind=trap] { --hue:321 }
+html:not(.duel-playing) .atlas-card-fallback[data-kind=spell] { --hue:167 }
+html:not(.duel-playing) .atlas-card-fallback[data-kind=extra] { --hue:266 }

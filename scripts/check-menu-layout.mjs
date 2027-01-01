@@ -27,6 +27,19 @@ try{
   }));
   assert.deepEqual(clipped,[],`All ${selector} controls must be visible`);
  }
+ async function checkQuantityTargets(selector){
+  const issues=await page.locator(selector).evaluateAll(buttons=>buttons.flatMap(button=>{
+   if(!button.getClientRects().length)return [];
+   const r=button.getBoundingClientRect(),tile=button.closest('.tray-card,.card-tile'),t=tile.getBoundingClientRect();
+   const available=tile.clientWidth;
+   const min=available>=100?43:Math.min(32,Math.max(24,available*.38-1));
+   if(Math.min(r.width,r.height)<min||r.left<t.left||r.right>t.right)return ['size '+t.width+' '+r.width+' '+r.height];
+   const panel=tile.closest('.deck-tray,#archive-panel').getBoundingClientRect();
+   if(button.disabled||r.left<panel.left||r.right>panel.right||r.top<panel.top||r.bottom>panel.bottom)return [];
+   return [[.25,.25],[.75,.75]].every(([x,y])=>button.contains(document.elementFromPoint(r.left+r.width*x,r.top+r.height*y)))?[]:['obscured '+button.outerHTML.slice(0,85)];
+  }));
+  assert.deepEqual(issues,[],'Quantity controls fit their tiles and receive taps');
+ }
  async function chooseRadio(selector,value){
   const input=selector.startsWith('#release-')?page.locator(`${selector} input[value="${value}"]`):page.locator(`${selector}[value="${value}"]`);
   const pane=await input.evaluate(n=>n.closest('.choice-pane')?.id);
@@ -73,7 +86,7 @@ try{
   assert.equal(await page.locator('.topbar').isVisible(),false,'Archive removes the app header');
   await visibleControls('.archive-toolbar button,#card-search,.result-meta button');
   assert.ok(await page.locator('#archive-panel').evaluate(e=>e.clientHeight/Math.min(innerWidth,innerHeight)>.65),'Archive dedicates most of the screen height to cards');
-  assert.ok(await page.locator('.archive-screen .quick-add').first().evaluate(e=>{const r=e.getBoundingClientRect();return r.width<=24&&r.height<=24;}),'Archive quantity buttons match the builder');
+  await checkQuantityTargets('.archive-screen .quick-controls button');
   assert.ok(await page.locator('.archive-screen .card-inspect').first().evaluate(n=>n.querySelector('img,.image-fallback').getBoundingClientRect().height/n.getBoundingClientRect().height>.75),'Archive tiles prioritize card art');
   const completeArchiveCards=await page.locator('#archive-panel').evaluate(panel=>{const p=panel.getBoundingClientRect();return [...panel.querySelectorAll('.card-tile')].filter(n=>{const r=n.getBoundingClientRect();return r.left>=p.left&&r.right<=p.right+1&&r.top>=p.top&&r.bottom<=p.bottom+1;}).length;});
   assert.ok(completeArchiveCards>=6,`Archive shows at least six complete cards at ${width}x${height}`);
@@ -108,7 +121,7 @@ try{
   assert.ok(await page.locator('.builder-deck-panel .deck-tray').evaluate(e=>e.clientHeight>140),'Deck has room for card tiles');
   assert.ok(await page.locator('#archive-panel').evaluate(e=>e.clientHeight>180),'Archive uses the recovered header space');
   assert.ok(await page.locator('.builder-deck-panel .copy-count').first().evaluate(e=>e.getBoundingClientRect().width<30),'Quantity badges stay small');
-  assert.ok(await page.locator('.deck-screen .quick-add').first().evaluate(e=>{const r=e.getBoundingClientRect();return r.width<=24&&r.height<=24;}),'Quantity buttons stay compact');
+  await checkQuantityTargets('.deck-screen .quick-controls button');
   for(const [panel,items] of [['.deck-tray','.tray-card'],['#archive-panel','.card-tile']]){
    const full=await page.locator(panel).evaluate((node,items)=>{const p=node.getBoundingClientRect();return [...node.querySelectorAll(items)].filter(c=>{const r=c.getBoundingClientRect();return r.left>=p.left&&r.right<=p.right+1&&r.top>=p.top&&r.bottom<=p.bottom+1;}).length;},items);
    assert.ok(full>=3,`${panel} shows at least three complete cards at ${width}x${height}`);

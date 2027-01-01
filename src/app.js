@@ -1,3 +1,4 @@
+import {compass} from './duel/arena-art.js';
 import {loadSoloCatalog,reconcilePool} from './duel/solo-catalog.js';
 import {radioGroup,permissionGroup,choicePanels,choices,mountChoices,radioValue,paintChoices} from './menu-controls.js';
 import {createShowcase} from './home-showcase.js';
@@ -56,7 +57,7 @@ const imageURL = (card, small = false) => {
 };
 const imageTag = (card, small = false, className = '') => {
   const url = imageURL(card, small);
-  return url ? `<img class="${className}" src="${escape(url)}" alt="${escape(card.name)} card" loading="lazy" decoding="async">` : `<span class="image-fallback ${className}" aria-label="Card image unavailable">${icon('deck')}</span>`;
+  return url ? `<img class="${className}" src="${escape(url)}" alt="${escape(card.name)} card" data-fallback-name="${escape(card.name)}" data-kind="${cardAccent(card)}" loading="lazy" decoding="async">` : `<span class="image-fallback atlas-card-fallback ${className}" data-kind="${cardAccent(card)}" aria-label="Card image unavailable">${escape(card.name)}</span>`;
 };
 function toast(message, error = false) {
   const element = $('#toast');
@@ -121,9 +122,9 @@ function renderHome() {
   main.innerHTML = `<section class="screen home" aria-label="Home">
     <div class="home-hero card-showcase" aria-label="Classic card artwork"><h1 class="sr-only">Duel Atlas</h1><div class="showcase-fallback" aria-hidden="true"><img src="./assets/emblem.svg" alt=""></div><img class="showcase-image" alt=""><img class="showcase-image" alt=""><div class="showcase-shade"></div><div class="showcase-top"><span class="eyebrow">THE DUELIST’S GALLERY</span><span class="showcase-edition">1996 — ${ERA_YEAR}</span></div><div class="showcase-bottom"><div><span class="showcase-type">A WORLD OF DUELS</span><strong class="showcase-name">Duel Atlas</strong></div><div class="showcase-controls"><button type="button" data-showcase-pause aria-label="Pause artwork slideshow">Ⅱ</button><button type="button" data-showcase-next aria-label="Next card artwork">→</button></div></div></div>
     <div class="home-paths"><div class="home-status"><span class="status-dot"></span><span>${escape(archiveStatus)}<small>${state.decks.length} saved deck${state.decks.length === 1 ? '' : 's'}</small></span></div><div class="section-label"><span>CHOOSE YOUR PATH</span><span>THROUGH ${ERA_YEAR}</span></div><div class="home-grid">
-      <button class="launch-card solo-launch-card" data-route="solo">${icon('solo')}<span class="arrow" aria-hidden="true">↗</span><span class="soon-label">PLAY SOLO</span><strong>Enter the arena</strong><small>Classic cards. A strategic rival.</small></button>
+      <button class="launch-card solo-launch-card" data-route="solo">${icon('solo')}<span class="arrow" aria-hidden="true">↗</span><span class="soon-label">PLAY SOLO</span><strong>Enter the arena</strong><small>2010 card pool · Modern rules</small><span class="arena-preview" aria-hidden="true">${compass}</span></button>
       <button class="launch-card archive-launch" data-route="archive">${icon('archive')}<span class="arrow" aria-hidden="true">↗</span><strong>Card Archive</strong><small>Find your next ace</small></button>
-      <button class="launch-card" data-route="decks">${icon('deck')}<span class="arrow" aria-hidden="true">↗</span><strong>Deck Builder</strong><small>Craft your strategy</small></button>
+      <button class="launch-card" data-route="decks">${icon('deck')}<span class="arrow" aria-hidden="true">↗</span><strong>Deck Builder</strong><small>Craft your strategy</small><span class="home-deck-fan" aria-hidden="true"><i></i><i></i><i></i></span></button>
       <button class="launch-card coming" data-route="multiplayer">${icon('people')}<strong>Multiplayer</strong><span class="soon-label">COMING SOON</span></button>
     </div></div>
   </section>`;
@@ -195,7 +196,7 @@ function renderGrid() {
   const panel = $('#archive-panel'), grid = $('#virtual-grid');
   if (!panel || !grid) return;
   const width = grid.clientWidth || panel.clientWidth || 350;
-  const { columns, gap, tileWidth, tileHeight, stride } = cardGridLayout(width);
+  const { columns, gap, tileWidth, tileHeight, stride } = cardGridLayout(width,panel.clientHeight);
   const startRow = Math.max(0, Math.floor(panel.scrollTop / stride) - 1);
   const endRow = Math.min(Math.ceil(state.filtered.length / columns), Math.ceil((panel.scrollTop + (panel.clientHeight || 500)) / stride) + 1);
   grid.style.height = `${Math.ceil(state.filtered.length / columns) * stride - gap}px`;

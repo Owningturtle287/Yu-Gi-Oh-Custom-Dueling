@@ -7,6 +7,7 @@
 - Opposing crimson and jade zones, a rotating brass compass, distinct Monster and Spell/Trap markings, LP gauges and a central turn banner make the board easier to read.
 - The phase rail expands on desktop. Tap **Last move** to inspect the log. Long hands scroll horizontally and the **2×** control enlarges them without resizing the board.
 - Summons, attacks and impacts have new visual cues. Reduced motion and the animation switch are respected. Missing art falls back to a named card with a type color.
+- Home now carries the arena motif into the launch menu. The archive and deck workshop have larger quantity buttons with separate tap areas, larger desktop thumbnails and legible offline labels.
 - Solo setup shows the eligible pool, deck choices and rules profile. The 2010 Lab uses current errata, modern turns and no banlist.
 
 ### Decks and opponents
