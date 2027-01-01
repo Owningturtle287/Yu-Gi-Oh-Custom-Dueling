@@ -283,7 +283,13 @@ try{
   });
   await page.locator('.duel-counter-badge').waitFor();await page.locator('.duel-arena[data-moving="false"]').waitFor();assert.equal(await page.locator('.duel-counter-badge').getAttribute('title'),'1 A-Counter');
   await visibleControls('.duel-counter-badge,.duel-controls button');await capture(`alien-counter-${width}x${height}`);
-  await page.locator('.duel-zone:has(.duel-counter-badge)').click();assert.equal(await page.locator('.duel-counter-description').textContent(),'1 A-Counter');await visibleControls('.duel-card-viewer button');assert.ok(await page.locator('.duel-inspect-visual .card-battle-stats').count());await visibleControls('.duel-card-viewer .card-publication');await capture(`counter-inspection-${width}x${height}`);
+  await page.locator('.duel-zone:has(.duel-counter-badge)').click();assert.equal(await page.locator('.duel-counter-description').textContent(),'1 A-Counter');await visibleControls('.duel-card-viewer button');assert.ok(await page.locator('.duel-inspect-visual .card-battle-stats').count());await capture(`counter-inspection-${width}x${height}`);
+  const releasePanel=page.locator('.duel-card-viewer .reader-print');
+  await releasePanel.locator(':scope > summary').click();
+  await releasePanel.locator('.card-publication').scrollIntoViewIfNeeded();
+  await visibleControls('.duel-card-viewer .card-publication');
+  assert.match(await releasePanel.locator('.card-release-date').innerText(),/TCG.*\d{4}-\d{2}-\d{2}/s);
+  await visibleControls('.duel-card-viewer .read-top button,.duel-card-viewer .read-footer button');
   await page.locator('.duel-card-viewer .read-close').click();await page.evaluate(()=>window.layoutRig.destroy());
   // A real Big Eye prompt: five visible rows, stable reads, actual native order.
   await page.evaluate(async()=>{
