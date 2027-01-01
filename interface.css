@@ -264,3 +264,79 @@ html[data-motion=reduced] *,html[data-motion=reduced] *::before,html[data-motion
   #modal .settings-scroll .display-grid select,#modal .settings-scroll .motion-pref { height:32px; min-height:32px }
   #modal .settings-scroll button { min-height:33px; padding:6px 8px }
 }
+
+/* Format and card availability */
+#format-switch {
+  margin-left:auto; min-height:34px; padding:5px 12px; flex:none;
+  color:#ffe5a4; background:#142c28; border:1px solid #907340; border-radius:7px;
+  font-weight:750; font-size:13px; white-space:nowrap;
+}
+.topbar #format-switch + .release {margin-left:0}
+@media(max-width:490px){.topbar #format-switch + .release{display:none}}
+@media(max-width:370px){
+  html:not(.duel-playing) .topbar {padding-inline:6px; gap:5px}
+  html:not(.duel-playing) .topbar .brand>span {font-size:11px; letter-spacing:.07em}
+  #format-switch{padding-inline:7px;font-size:12px}
+}
+.format-limit {
+  position:absolute; z-index:3; right:3px; top:3px; border:1px solid #fff2c2;
+  width:22px; height:22px; border-radius:50%; pointer-events:none; display:grid; place-items:center;
+  font:800 13px/1 system-ui; color:#fff; background:#7b470a; box-shadow:0 1px 5px #000b;
+}
+.format-limit[data-limit="0"]{background:#a52236;font-size:18px}
+.format-limit[data-limit="2"]{background:#235767}
+.format-body .menu-item[aria-pressed=true],.response-settings .response-option[aria-pressed=true] {
+  border-color:#f2c76b; box-shadow:inset 4px 0 #f2c76b; background-color:#233f37; color:#ffe5a4;
+}
+.format-body .menu-item small {line-height:1.4; white-space:normal}
+.duel-table .duel-utility-actions .response-mode {
+  width:auto; min-width:44px; padding-inline:7px; font-size:clamp(11px,1.2vw,14px); font-weight:750;
+  color:#a6f5e0; background:#0c3430; border-color:#61b6a2;
+}
+.response-settings .response-option {
+  display:grid; grid-template-columns: minmax(68px,20%) 1fr; gap:10px; align-items:center;
+  text-align:left; padding:10px 14px; width:100%; border-radius:8px; min-height:48px;
+  background:#102423; border:1px solid #37504b; color:#eaf2eb;
+}
+.response-option span {font-size:13px; line-height:1.4; color:#c6dcd7}
+.duel-table [data-can-respond],.duel-public-card[data-can-respond] {
+  outline:3px solid #66f8de; outline-offset:1px; box-shadow:0 0 13px #29f7c8ae; z-index:3;
+}
+.duel-table [data-can-respond]::before {
+  content:''; position:absolute; top:1px; left:1px; z-index:8; border-radius:5px;
+  background:#80ffe2 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M14 1 3 14h8l-2 9 12-14h-8z' fill='%230a3530'/%3E%3C/svg%3E") center/84% no-repeat;
+  font:bold clamp(13px,1.6vw,19px)/1 system-ui; width:1.3em; height:1.3em; pointer-events:none;
+}
+@media(prefers-reduced-motion:no-preference){
+  html:not([data-motion=reduced]) .duel-arena.animated[data-moving=false] [data-can-respond] {
+    animation:response-ready 1.45s ease-in-out infinite alternate;
+  }
+}
+@keyframes response-ready {to{box-shadow:0 0 18px #74fedd,0 0 6px #fff;outline-color:#d9fff8}}
+@media(pointer:coarse){.duel-table .duel-utility-actions .response-mode{min-height:34px}}
+/* Keep decisions visible on short landscape screens. */
+@media(max-height:375px),(max-width:375px){
+  #modal .duel-activation-review .duel-response-caption {gap:3px; padding:6px 8px}
+  #modal .duel-activation-review .duel-response-actions {padding-top:3px}
+  #modal .duel-activation-review .duel-response-actions button {min-height:34px; padding-block:3px}
+  #modal .duel-activation-review .duel-response-context {max-height:28px;line-height:1.25}
+  #modal .duel-activation-review .duel-response-copy {flex-direction:row;align-items:baseline;flex-wrap:wrap}
+}
+/* Keep every timing option in reach in landscape, including rotated phones. */
+#modal .response-settings .response-option[aria-pressed=true] {
+  background:linear-gradient(120deg,#235345,#1b4037); color:#ffe59a;
+  border:1px solid #a17832; box-shadow:inset 4px 0 #f7cc6c;
+}
+#modal .response-settings .response-option span {font-weight:500}
+@media (max-height:480px) and (min-width:520px), (max-width:480px) and (min-height:520px) {
+  #modal .dialog-body.response-settings {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; padding:10px 12px;
+  }
+  #modal .response-settings :is(.dialog-header,p) {grid-column:1/-1; margin:0}
+  #modal .response-settings p {font-size:11px; line-height:1.2}
+  #modal .response-settings .response-option {
+    display:flex; flex-direction:column; align-items:start; justify-content:center;
+    padding:6px 10px; font-size:13px; gap:2px; margin:0;
+  }
+  #modal .response-settings .response-option span {font-size:12px; line-height:1.25}
+}

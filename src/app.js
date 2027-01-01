@@ -1,3 +1,4 @@
+import {EDISON, FORMAT_KEY, edisonCatalog, edisonLimit, edisonStatus, restriction, edisonWarnings} from './duel/edison.js';
 import {installDisplay} from './display.js';
 import {compass} from './duel/arena-art.js';
 import {loadSoloCatalog,reconcilePool} from './duel/solo-catalog.js';
@@ -29,20 +30,65 @@ try { cache = browserCardCache(); } catch { /* API browsing can work without Ind
 let toastTimer, gridObserver, gridFrame, previousFocus, detailCard, cardRequest;
 let duelDesign = null, homeShowcase;
 const deckView = {query:'',category:'All',sort:'type'};
-let snapshot,soloCards,soloRequest;
+let snapshot,soloCards,soloRequest,edisonCards,recoveryCards;
+let format=EDISON;
+try{if(localStorage.getItem(FORMAT_KEY)==='lab')format='lab';}catch{/* use the offline default */}
+const formatLabel=()=>format===EDISON?'Edison':'Lab';
+const blocked=card=>format===EDISON?restriction(state.draft,card):'';
+function showFormat(){
+  showDialog(`${dialogHeader('Play format')}
+    <button class="menu-item" data-action="use-edison" aria-pressed="${format===EDISON}">${icon('solo')}<span>Edison · April 2010<small>March limits, opening draw, ignition priority and one active Field Spell. 8,000 LP.</small></span></button>
+    <button class="menu-item" data-action="use-lab" aria-pressed="${format==='lab'}">${icon('archive')}<span>Lab · Free build<small>Full online archive. Solo uses the broader 2010 pool with modern rules and no banlist.</small></span></button>
+    <p>Applies to the archive, deck builder and new duels. Saved decks stay intact. Saved duels keep their rules.</p>`,'format-body');
+}
+function setFormat(next){
+  closeDialog();
+  if(format===next)return;
+  if(solo.hasLiveMatch()){toast('Save and exit the current duel to change formats.');return;}
+  format=next;
+  try{localStorage.setItem(FORMAT_KEY,format);}catch{toast('Format changed for this session only.');}
+  Object.assign(state,{cards:[],cardIndex:new Map(),cardStatus:'loading',cardError:'',source:'',yearHighlights:new Map()});
+  if(format===EDISON&&edisonCards)installEdison();
+  navigate(state.route);
+}
+function installEdison(){
+  state.cards=edisonCards;
+  state.cardIndex=new Map(state.cards.map(c=>[c.id,c]));
+  state.yearHighlights=buildYearHighlights(state.cards);
+  state.source=EDISON;
+  state.cardStatus='ready';
+  if(state.route==='decks')refreshDeckWorkspace();
+  if(['archive','decks'].includes(state.route))updateArchive();
+}
+function checkAddition(card){
+  const reason=blocked(card);
+  if(reason)throw Error(reason);
+}
+
 function prepareSolo(){
   if(soloRequest)return soloRequest;
   soloRequest=loadSoloCatalog().then(result=>{
     snapshot=result;
-    soloCards=state.cards.length?reconcilePool(result.cards,state.cards):result.cards;
+    soloCards=format!==EDISON&&state.cards.length?reconcilePool(result.cards,state.cards):result.cards;
+    edisonCards=edisonCatalog(result.cards);
+    const baseIds=new Set(result.cards.map(c=>c.id));
+    recoveryCards=[...result.cards,...edisonCards.filter(c=>!baseIds.has(c.id))];
+    if(format===EDISON)installEdison();
     if(state.route==='solo'&&!solo.hasLiveMatch())solo.refresh();
-  }).catch(()=>{
+  }).catch(error=>{
     soloRequest=null;
-    if(!state.cards.length)requestArchive();
+    if(format===EDISON){
+      state.cardStatus='error';
+      state.cardError=error.message;
+      if(state.route==='solo'&&!solo.hasLiveMatch())solo.refresh();
+      else updateArchive();
+    }else if(!state.cards.length)requestArchive();
   });
   return soloRequest;
 }
-const solo = createSoloController({ main, modal, getSnapshot:()=>snapshot,getCards: () => soloCards||state.cards, getDecks: () => state.decks, getStatus: () => soloCards?'ready':state.cardStatus, showDialog, dialogHeader, closeDialog, toast,
+const solo = createSoloController({ main, modal, getSnapshot:()=>snapshot,getFormat:()=>format,defaultResponse:'auto',
+  getCards: () => format===EDISON?edisonCards||[]:soloCards||state.cards,
+  getRecoveryCards:()=>recoveryCards||state.cards, getDecks: () => state.decks, getStatus: () => format!==EDISON&&soloCards?'ready':state.cardStatus, showDialog, dialogHeader, closeDialog, toast,
   onExit: () => navigate('home'),
   onDesign: (side, deck, eligibility) => confirmReplace(() => {
     duelDesign = side;
@@ -108,6 +154,7 @@ document.addEventListener('error', event => {
 function navigate(route, focus = true) {
   homeShowcase?.destroy();
   solo.leave();
+  $('#format-switch').textContent=formatLabel()+' ▾';
   const routes = ['home', 'archive', 'decks', 'multiplayer', 'solo'];
   state.route = routes.includes(route) ? route : 'home';
   if (location.hash !== '#' + state.route) history.replaceState(null, '', '#' + state.route);
@@ -126,11 +173,11 @@ function navigate(route, focus = true) {
 }
 function renderHome() {
   homeShowcase?.destroy();
-  const archiveStatus = state.cardStatus === 'ready' ? `${state.cards.length.toLocaleString()} cards ${state.source === 'api' ? 'in your archive' : 'available from cache'}` : state.cardStatus === 'loading' ? 'Classic cards ready for Solo' : 'Archive unavailable · open to retry';
+  const archiveStatus = format===EDISON?'Edison · April 2010':state.cardStatus === 'ready' ? `${state.cards.length.toLocaleString()} cards ${state.source === 'api' ? 'in your archive' : 'available from cache'}` : state.cardStatus === 'loading' ? 'Classic cards ready for Solo' : 'Archive unavailable · open to retry';
   main.innerHTML = `<section class="screen home" aria-label="Home">
     <div class="home-hero card-showcase" aria-label="Classic card artwork"><h1 class="sr-only">Duel Atlas</h1><div class="showcase-fallback" aria-hidden="true"><img src="./assets/emblem.svg" alt=""></div><img class="showcase-image" alt=""><img class="showcase-image" alt=""><div class="showcase-shade"></div><div class="showcase-top"><span class="eyebrow">THE DUELIST’S GALLERY</span><span class="showcase-edition">1996 — ${ERA_YEAR}</span></div><div class="showcase-bottom"><div><span class="showcase-type">A WORLD OF DUELS</span><strong class="showcase-name">Duel Atlas</strong></div><div class="showcase-controls"><button type="button" data-showcase-pause aria-label="Pause artwork slideshow">${icon('pause')}</button><button type="button" data-showcase-next aria-label="Next card artwork">→</button></div></div></div>
     <div class="home-paths"><div class="home-status"><span class="status-dot"></span><span>${escape(archiveStatus)}<small>${state.decks.length} saved deck${state.decks.length === 1 ? '' : 's'}</small></span></div><div class="section-label"><span>CHOOSE YOUR PATH</span><span>THROUGH ${ERA_YEAR}</span></div><div class="home-grid">
-      <button class="launch-card solo-launch-card" data-route="solo">${icon('solo')}<span class="arrow" aria-hidden="true">${icon('open')}</span><span class="soon-label">PLAY SOLO</span><strong>Enter the arena</strong><small>2010 card pool · Modern rules</small><span class="arena-preview" aria-hidden="true">${compass}</span></button>
+      <button class="launch-card solo-launch-card" data-route="solo">${icon('solo')}<span class="arrow" aria-hidden="true">${icon('open')}</span><span class="soon-label">PLAY SOLO</span><strong>Enter the arena</strong><small>${format===EDISON?'Edison · March limits':'2010 card pool · Modern rules'}</small><span class="arena-preview" aria-hidden="true">${compass}</span></button>
       <button class="launch-card archive-launch" data-route="archive">${icon('archive')}<span class="arrow" aria-hidden="true">${icon('open')}</span><strong>Card Archive</strong><small>Search cards and effects</small></button>
       <button class="launch-card" data-route="decks">${icon('deck')}<span class="arrow" aria-hidden="true">${icon('open')}</span><strong>Deck Builder</strong><small>Create and edit decks</small><span class="home-deck-fan" aria-hidden="true"><i></i><i></i><i></i></span></button>
       <button class="launch-card coming" data-route="multiplayer">${icon('people')}<strong>Multiplayer</strong><span class="soon-label">COMING SOON</span></button>
@@ -165,14 +212,17 @@ function cardAccent(card) {
 }
 function quickControls(card, section, tray = false) {
   const quantity = sectionCopies(card, section);
-  const supported = !/Token|Skill Card/.test(card.type);
-  return `<span class="copy-count" ${quantity ? '' : 'hidden'} aria-label="${quantity} copies in ${sectionName(section)} Deck">×${quantity}</span><div class="quick-controls" aria-label="Change ${escape(card.name)} quantity in ${sectionName(section)} Deck"><button class="quick-remove" data-quick-remove="${card.id}" data-target-section="${section}" ${tray ? 'data-in-tray="true"' : ''} aria-label="Remove one ${escape(card.name)} from ${sectionName(section)} Deck" ${quantity ? '' : 'disabled'}>−</button><button class="quick-add" data-quick-add="${card.id}" data-target-section="${section}" ${tray ? 'data-in-tray="true"' : ''} aria-label="Add one ${escape(card.name)} to ${sectionName(section)} Deck" ${supported ? '' : 'disabled'}>+</button></div>`;
+  const supported = !/Token|Skill Card/.test(card.type)&&!blocked(card);
+  const cap=edisonLimit(card);
+  const badge=format===EDISON&&cap<3?`<span class="format-limit" data-limit="${cap}" title="${edisonStatus(card)}" aria-label="${edisonStatus(card)}">${cap||'×'}</span>`:'';
+  return `${badge}<span class="copy-count" ${quantity ? '' : 'hidden'} aria-label="${quantity} copies in ${sectionName(section)} Deck">×${quantity}</span><div class="quick-controls" aria-label="Change ${escape(card.name)} quantity in ${sectionName(section)} Deck"><button class="quick-remove" data-quick-remove="${card.id}" data-target-section="${section}" ${tray ? 'data-in-tray="true"' : ''} aria-label="Remove one ${escape(card.name)} from ${sectionName(section)} Deck" ${quantity ? '' : 'disabled'}>−</button><button class="quick-add" data-quick-add="${card.id}" data-target-section="${section}" ${tray ? 'data-in-tray="true"' : ''} aria-label="Add one ${escape(card.name)} to ${sectionName(section)} Deck" ${supported ? '' : 'disabled'}>+</button></div>`;
 }
 function syncQuickControls(tile, card, section) {
   const quantity = sectionCopies(card, section), badge = $('.copy-count', tile);
   badge.textContent = '×' + quantity; badge.hidden = !quantity;
   badge.setAttribute('aria-label', `${quantity} copies in ${sectionName(section)} Deck`);
   $('.quick-remove', tile).disabled = !quantity;
+  if(format===EDISON)$('.quick-add',tile).disabled=!!blocked(card);
 }
 function updateArchive() {
   const panel = $('#archive-panel');
@@ -186,7 +236,7 @@ function updateArchive() {
   state.filtered = filterCardsForUI();
   const activeFilters = [state.filters.attribute, state.filters.race, state.filters.subtype, state.filters.mechanic, state.filters.spellTrapType].filter(Boolean).join(' · ');
   const source = state.source === 'offline' ? 'Offline cache' : state.source === 'cache' ? 'Saved archive' : 'Live archive';
-  $('#result-meta').innerHTML = `<span><strong>${state.filtered.length.toLocaleString()}</strong> cards · ${escape((state.draft.releaseBasis||'tcg').toUpperCase())} ${state.draft.releaseStartYear?state.draft.releaseStartYear+'–':''}${state.draft.releaseYear ?? currentYear()}${activeFilters ? ` · ${escape(activeFilters)}` : ''}</span><button data-action="retry" aria-label="Refresh archive from the card API">${source} ↻</button>`;
+  $('#result-meta').innerHTML = `<span><strong>${state.filtered.length.toLocaleString()}</strong> cards · ${escape((state.draft.releaseBasis||'tcg').toUpperCase())} ${state.draft.releaseStartYear?state.draft.releaseStartYear+'–':''}${state.draft.releaseYear ?? (format===EDISON?ERA_YEAR:currentYear())}${activeFilters ? ` · ${escape(activeFilters)}` : ''}</span><button data-action="format" aria-haspopup="dialog">${formatLabel()} ▾</button>${format===EDISON?'':`<button data-action="retry" aria-label="Refresh archive from the card API">${source} ↻</button>`}`;
   if (!state.filtered.length) { panel.innerHTML = `<div class="empty-state">${icon('search')}<h3>No cards found</h3><p>Try another name or clear your filters. Historical years use the first playable edition in your selected region. ${/slifer|obelisk|winged dragon of ra|god card/i.test(state.filters.query)?'The God Cards’ playable TCG editions arrived after 2002.':''}</p><button data-action="all-years">Search all years</button><button data-action="reset-filters">Clear search & filters</button></div>`; return; }
   panel.scrollTop = 0;
   panel.innerHTML = '<div class="virtual-grid" id="virtual-grid"></div>';
@@ -198,7 +248,7 @@ function updateArchive() {
 function filterCardsForUI() {
   const filtered = filterCards(state.cards, { ...state.filters, year: state.draft.releaseYear, startYear:state.draft.releaseStartYear, releaseBasis:state.draft.releaseBasis });
   if (state.route !== 'decks') return filtered;
-  return filtered.filter(card => (!Number.isInteger(duelDesign) || support(card).ok) && !/Token|Skill Card/.test(card.type) && (state.section === 'side' || isExtra(card) === (state.section === 'extra')));
+  return filtered.filter(card => (format!==EDISON||edisonLimit(card)>0) && (!Number.isInteger(duelDesign) || support(card).ok) && !/Token|Skill Card/.test(card.type) && (state.section === 'side' || isExtra(card) === (state.section === 'extra')));
 }
 function renderGrid() {
   const panel = $('#archive-panel'), grid = $('#virtual-grid');
@@ -226,6 +276,11 @@ function renderGrid() {
   for (const [key, tile] of existing) if (!needed.has(key) && !tile.contains(document.activeElement)) tile.remove();
 }
 async function requestArchive(force = false) {
+  if(format===EDISON){
+    state.cardStatus='loading';
+    if(edisonCards)return installEdison();
+    return prepareSolo();
+  }
   if (cardRequest) return cardRequest;
   state.cardStatus = 'loading';
   if (state.route === 'archive' || state.route === 'decks') updateArchive();
@@ -233,10 +288,12 @@ async function requestArchive(force = false) {
   cardRequest = (async () => {
     try {
       const result = await loadCards({ cache, force, onStale:cached=>{
+        if(format===EDISON)return;
         state.cards=cached.cards;state.cardIndex=new Map(state.cards.map(c=>[c.id,c]));
         state.cardStatus='ready';state.source='cache';
         if(['archive','decks'].includes(state.route))updateArchive();
       } });
+      if(format===EDISON)return;
       if(snapshot)soloCards=reconcilePool(snapshot.cards,result.cards);
       state.cards = result.cards; state.cardIndex = new Map(result.cards.map(c => [c.id, c]));
       state.decks = state.decks.map(deck => hydrateDeckDates(deck, state.cardIndex));
@@ -246,7 +303,7 @@ async function requestArchive(force = false) {
       state.source = result.source; state.cacheWarning = result.cacheWarning; state.cardStatus = 'ready';
       if (result.source === 'offline') toast('Using your saved archive. The API is unavailable.');
       if (result.cacheWarning) toast('Cards loaded. This browser could not save the archive for offline use.', true);
-    } catch (error) { state.cardStatus = 'error'; state.cardError = error.message; }
+    } catch (error) { if(format===EDISON)return;state.cardStatus = 'error'; state.cardError = error.message; }
     finally {
       cardRequest = null;
       if (state.route === 'archive' || state.route === 'decks') updateArchive();
@@ -258,8 +315,9 @@ async function requestArchive(force = false) {
 }
 function yearContextHTML(value,basis=state.draft.releaseBasis||'tcg') {
   const region=basis==='earliest'?'earliest TCG / OCG':basis.toUpperCase();
-  const year = normalizeReleaseYear(value) ?? currentYear();
+  const year = normalizeReleaseYear(value) ?? (format===EDISON?ERA_YEAR:currentYear());
   const context = (basis==='tcg'?state.yearHighlights:buildYearHighlights(state.cards,basis)).get(year);
+  if(!context&&format===EDISON&&year>ERA_YEAR)return `<strong>${year} · ${region}</strong><p>The Edison pool ends in April 2010. Choose Lab to browse later releases.</p>`;
   if (!context) return `<strong>${year} · ${region} context</strong><p>Load the archive to see this year’s additions.</p>`;
   const lines = [];
   if (context.introduced.length) lines.push(`New types / mechanics: ${context.introduced.join(', ')}.`);
@@ -268,8 +326,12 @@ function yearContextHTML(value,basis=state.draft.releaseBasis||'tcg') {
   return `<strong>New in ${year} · from ${region} release data</strong><ul>${lines.map(line => `<li>${escape(line)}</li>`).join('')}</ul>`;
 }
 function showFilters() {
-  const years=Array.from({length:currentYear()-MIN_RELEASE_YEAR+1},(_,i)=>String(currentYear()-i));
+  const through=format===EDISON?ERA_YEAR:currentYear();
+  const years=Array.from({length:through-MIN_RELEASE_YEAR+1},(_,i)=>String(through-i));
   const selectedYear=state.draft.releaseYear,selectedStart=state.draft.releaseStartYear??null;
+  // Allow a Lab deck to keep its saved date range while editing other filters.
+  const keptYears=[selectedYear,selectedStart].filter(y=>y&&y>through);
+  for(const year of new Set(keptYears))years.push(String(year));
   const groups=[
     {name:'category',title:'Category',values:[['All','All cards'],['Monster','Monster'],['Spell','Spell'],['Trap','Trap'],['Extra','Extra Deck']]},
     {name:'attribute',title:'Monster attribute',values:choices(ATTRIBUTES)},
@@ -281,7 +343,7 @@ function showFilters() {
   ].map(group=>({...group,value:state.filters[group.name]}));
   const dates=[
     {name:'startYear',id:'release-start-year',title:'Beginning year',mode:'minimum',value:selectedStart??'',values:[['','Any year'],...years.map(y=>[y,y])]},
-    {name:'year',id:'release-year',title:'End year',mode:'maximum',value:selectedYear??'current',values:[['current',`Today (${currentYear()})`],...years.slice(1).map(y=>[y,y])]},
+    {name:'year',id:'release-year',title:'End year',mode:'maximum',value:selectedYear??'current',values:[['current',format===EDISON?'Edison (April 2010)':`Today (${currentYear()})`],...years.slice(1).map(y=>[y,y])]},
     {name:'releaseBasis',title:'Release region',mode:'choice',value:state.draft.releaseBasis||'tcg',values:[['tcg','TCG · international'],['ocg','OCG · Japan / Asia'],['earliest','Earliest TCG or OCG']]}
   ];
   showDialog(`${dialogHeader('Card filters')}<form id="filters-form">
@@ -310,7 +372,7 @@ function showFilters() {
   $('#filters-form').addEventListener('submit', event => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.target)), year = normalizeReleaseYear(data.year), startYear=normalizeReleaseYear(data.startYear);
-    if(startYear!==null&&startYear>(year??currentYear())){toast('Beginning year cannot be after the end year.',true);return;}
+    if(startYear!==null&&startYear>(year??through)){toast('Beginning year cannot be after the end year.',true);return;}
     if(state.draft.releaseStartYear!==startYear){state.draft.releaseStartYear=startYear;state.dirty=true;}
     delete data.startYear;
     const releaseBasis=data.releaseBasis; delete data.releaseBasis;
@@ -323,11 +385,11 @@ function showFilters() {
 function inspectCard(card) {
   detailCard = card;
   const defaultSection = defaultCardSection(card);
-  const supported = !/Token|Skill Card/.test(card.type);
-  showDialog(`${dialogHeader(escape(card.name))}<div class="detail-top card-reader-visual"><div class="card-art-frame">${imageTag(card)}</div>${battleStatsHTML(card)}</div><section class="detail-right"><div class="detail-meta">${cardFactsHTML(card)}${publicationHTML(card)}</div><div class="effect-text" tabindex="0" aria-label="Scrollable card effect text">${escape(card.desc || 'No effect text available.')}</div>
+  const supported = !/Token|Skill Card/.test(card.type)&&!blocked(card);
+  showDialog(`${dialogHeader(escape(card.name))}<div class="detail-top card-reader-visual"><div class="card-art-frame">${imageTag(card)}</div>${battleStatsHTML(card)}</div><section class="detail-right"><div class="detail-meta">${cardFactsHTML(card)}${format===EDISON?`<span class="pill gold">Edison · ${edisonStatus(card)}</span>`:''}${publicationHTML(card)}</div><div class="effect-text" tabindex="0" aria-label="Scrollable card effect text">${escape(card.desc || 'No effect text available.')}</div>
     <p id="detail-error" class="inline-error" role="alert"></p>
     <div class="detail-deck">Adding to: <strong>${escape(state.draft.name)}</strong>${state.dirty ? ' · unsaved changes' : ''}</div>
-    <div class="detail-add"><label class="sr-only" for="add-section">Deck section</label><select id="add-section">${SECTIONS.map(s => `<option value="${s}" ${s === defaultSection ? 'selected' : ''} ${s === 'main' && isExtra(card) || s === 'extra' && !isExtra(card) ? 'disabled' : ''}>${sectionName(s)} Deck</option>`).join('')}</select><button class="primary" data-action="add-card" ${!supported ? 'disabled' : ''}>${supported ? 'Add to Deck' : 'Not supported'}</button></div></section>`, 'detail-body');
+    <div class="detail-add"><label class="sr-only" for="add-section">Deck section</label><select id="add-section">${SECTIONS.map(s => `<option value="${s}" ${s === defaultSection ? 'selected' : ''} ${s === 'main' && isExtra(card) || s === 'extra' && !isExtra(card) ? 'disabled' : ''}>${sectionName(s)} Deck</option>`).join('')}</select><button class="primary" data-action="add-card" ${!supported ? 'disabled' : ''}>${supported ? 'Add to Deck' : blocked(card)?edisonLimit(card)?'At limit':'Unavailable':'Not supported'}</button></div></section>`, 'detail-body');
 }
 function deckPickerOptions() {
   const decks = [state.draft, ...state.decks.filter(deck => deck.id !== state.draft.id)];
@@ -358,11 +420,12 @@ function refreshDeckWorkspace({ resetTray = false } = {}) {
   const focusedAction = focused?.dataset.quickAdd ? 'quick-add' : focused?.dataset.quickRemove ? 'quick-remove' : focused?.dataset.card ? 'card' : null;
   const focusedId = focusedAction ? focused.getAttribute('data-' + focusedAction) : null;
   const counts = totals(state.draft), warnings = deckWarnings(state.draft);
+  const formatIssues=format===EDISON?edisonWarnings(state.draft):[];
   const copyWarning = warnings.find(w => w.startsWith('Copy limit'));
   $('#deck-picker').innerHTML = deckPickerOptions();
   const status = $('.deck-state');
-  status.textContent = state.storageError ? 'Storage unavailable · export a backup' : copyWarning ? 'Review same-name copy limits' : warnings.some(w => w.includes('release-year')) ? 'Review cards outside this release year' : warnings.some(w => w.includes('disabled')) ? 'Review disabled mechanics in Deck options' : state.dirty ? 'Unsaved changes' : state.decks.some(deck => deck.id === state.draft.id) ? 'Saved on this device' : 'New deck · tap Save to keep it';
-  status.classList.toggle('restricted', Boolean(copyWarning) || warnings.some(w => w.includes('disabled') || w.includes('release-year')) || Boolean(state.storageError));
+  status.textContent = state.storageError ? 'Storage unavailable · export a backup' : formatIssues.length?formatIssues[0]:copyWarning ? 'Review same-name copy limits' : warnings.some(w => w.includes('release-year')) ? 'Review cards outside this release year' : warnings.some(w => w.includes('disabled')) ? 'Review disabled mechanics in Deck options' : state.dirty ? 'Unsaved changes' : state.decks.some(deck => deck.id === state.draft.id) ? 'Saved on this device' : 'New deck · tap Save to keep it';
+  status.classList.toggle('restricted', !!formatIssues.length || Boolean(copyWarning) || warnings.some(w => w.includes('disabled') || w.includes('release-year')) || Boolean(state.storageError));
   SECTIONS.forEach(section => {
     $(`[data-section-count="${section}"]`).textContent = `${counts[section]}/${LIMITS[section]}`;
     $(`[data-section="${section}"]`).setAttribute('aria-pressed', state.section === section);
@@ -372,7 +435,7 @@ function refreshDeckWorkspace({ resetTray = false } = {}) {
   const entries = visibleDeckEntries(allEntries,deckView);
   const visibleCopies=entries.reduce((sum,entry)=>sum+entry.quantity,0);
   $('.deck-view-summary').textContent=`${copyWarning?'Copy limit exceeded · ':''}${visibleCopies} of ${counts[state.section]} cards · ${entries.length} unique · ${sectionName(state.section)} Deck${state.storageError?' · Storage unavailable':state.dirty?' · Unsaved':''}`;
-  $('.deck-view-summary').title=copyWarning||'';
+  $('.deck-view-summary').title=formatIssues.join(' • ')||copyWarning||'';
   tray.classList.toggle('is-empty', !entries.length);
   const content = entries.length ? entries.map(entry => `<article class="tray-card" data-kind="${cardAccent(entry.card)}" data-deck-card="${entry.card.id}" data-render-key="deck:${entry.card.id}"><button class="deck-inspect" data-card="${entry.card.id}" aria-label="Inspect ${escape(entry.card.name)}">${imageTag(entry.card, true)}<strong>${escape(entry.card.name)}</strong></button>${quickControls(entry.card, state.section, true)}</article>`).join('') : `<div class="tray-empty">${icon('deck')}<span><strong>${allEntries.length?'No matching cards':sectionName(state.section)+' Deck is empty'}</strong><small>${allEntries.length?'Try another search or show all cards.':state.section === 'extra' ? 'Fusion, Synchro, Xyz, and Link monsters' : state.section === 'side' ? 'Keep alternate options here' : 'Tap + on a card in the archive beside your deck'}</small>${allEntries.length?'<button data-action="reset-deck-view">Show all cards</button>':''}</span></div>`;
   patchContent(tray,content);
@@ -396,6 +459,7 @@ function changeCardQuantity(cardId, section, remove = false) {
   if (!card) return;
   try {
     if (remove && !sectionCopies(card, section)) return;
+    if(!remove)checkAddition(card);
     state.draft = remove ? removeCard(state.draft, cardId, section) : addCard(state.draft, card, section);
     state.dirty = true;
     refreshDeckWorkspace();
@@ -460,7 +524,7 @@ function deleteDeck(id) {
   };
 }
 function showRules() {
-  showDialog(`${dialogHeader('Rules / Format')}<p>Choose which summoning mechanics this deck allows.</p><div class="button-row"><button data-preset="all">All mechanics</button><button data-preset="pre">Pre-Synchro</button></div><div class="mechanic-list">${MECHANICS.map(m=>permissionGroup(m,m,state.draft.mechanics[m])).join('')}</div><details class="rules-help"><summary>About mechanic restrictions</summary><p>These are mechanic restrictions, not historical release-date formats. Pre-Synchro enables Fusion only. These editor switches do not apply a banlist. Solo validates supported cards separately.</p><p>Existing cards stay in your deck; disabled mechanics are flagged for review.</p></details><div class="dialog-actions"><button data-action="close">Cancel</button><button class="primary" id="apply-rules">Apply to deck</button></div>`,'rules-body');
+  showDialog(`${dialogHeader('Rules / Format')}<p>Choose which summoning mechanics this deck allows.</p><div class="button-row"><button data-preset="all">All mechanics</button><button data-preset="pre">Pre-Synchro</button></div><div class="mechanic-list">${MECHANICS.map(m=>permissionGroup(m,m,state.draft.mechanics[m])).join('')}</div><details class="rules-help"><summary>About mechanic restrictions</summary><p>These are mechanic restrictions, not historical release-date formats. Pre-Synchro enables Fusion only. The selected play format applies its own copy limits. Solo validates supported cards separately.</p><p>Existing cards stay in your deck; disabled mechanics are flagged for review.</p></details><div class="dialog-actions"><button data-action="close">Cancel</button><button class="primary" id="apply-rules">Apply to deck</button></div>`,'rules-body');
   mountChoices(modal);
   $('#apply-rules').onclick = () => {
     state.draft.mechanics = Object.fromEntries(MECHANICS.map(m => [m, radioValue(modal,m)==='allow']));
@@ -537,10 +601,11 @@ function showSettings(inDuel=false) {
   display.bind();
 }
 function showAbout() {
-  showDialog(`${dialogHeader('About Duel Atlas')}<span class="pill gold">v${VERSION} · SOLO LAB</span><p>Explore the full archive, build local decks and play Solo with the supported ${ERA_YEAR} TCG pool. Multiplayer is coming later.</p><p>Solo uses current card text and modern turn rules. Open Solo → Rules & cards for supported cards and limits.</p><p>Data and official card art: <a href="https://ygoprodeck.com/api-guide/" target="_blank" rel="noopener noreferrer">YGOPRODeck</a>. An independent fan app, unaffiliated with Konami. Card names and images belong to their rights holders; Duel Atlas branding is original.</p><p>Rules powered by <a href="https://github.com/n1xx1/ocgcore-wasm">ocgcore-wasm</a>, <a href="https://github.com/edo9300/ygopro-core">EDOPro</a> and <a href="https://github.com/ProjectIgnis/CardScripts">Project Ignis</a>. <a href="./assets/rules/THIRD_PARTY_NOTICES.md">Licenses & source</a>.</p><button data-action="close">Done</button>`, 'about-body');
+  showDialog(`${dialogHeader('About Duel Atlas')}<span class="pill gold">v${VERSION} · SOLO LAB</span><p>Explore the full archive, build local decks and play Solo with the supported ${ERA_YEAR} TCG pool. Multiplayer is coming later.</p><p>Edison uses the April 2010 card pool and historical rules. Lab keeps the modern rules option. Open Solo → Rules & cards for supported cards and limits.</p><p>Data and official card art: <a href="https://ygoprodeck.com/api-guide/" target="_blank" rel="noopener noreferrer">YGOPRODeck</a>. An independent fan app, unaffiliated with Konami. Card names and images belong to their rights holders; Duel Atlas branding is original.</p><p>Rules powered by <a href="https://github.com/n1xx1/ocgcore-wasm">ocgcore-wasm</a>, <a href="https://github.com/edo9300/ygopro-core">EDOPro</a> and <a href="https://github.com/ProjectIgnis/CardScripts">Project Ignis</a>. <a href="./assets/rules/THIRD_PARTY_NOTICES.md">Licenses & source</a>.</p><button data-action="close">Done</button>`, 'about-body');
 }
 
 const actions = {
+ format:showFormat,'use-edison':()=>setFormat(EDISON),'use-lab':()=>setFormat('lab'),
  'return-solo': () => { if (persistDeck()) { solo.setDesignedDeck(duelDesign, state.draft.id); duelDesign = null; navigate('solo'); } },
  close: closeDialog, filters: showFilters, retry: () => requestArchive(true),
  'clear-search': () => { state.filters.query = ''; $('#card-search').value = ''; updateArchive(); $('#card-search').focus(); },
@@ -549,8 +614,15 @@ const actions = {
  'add-card': () => {
     try {
       const section = $('#add-section').value;
-      state.draft = addCard(state.draft, state.cardIndex.get(detailCard.id) || detailCard, section); state.dirty = true;
+      const card=state.cardIndex.get(detailCard.id)||detailCard;
+      checkAddition(card);
+      state.draft = addCard(state.draft, card, section); state.dirty = true;
       $('#detail-error').textContent = '';
+      if(blocked(card)){
+        const add=modal.querySelector('[data-action="add-card"]');
+        add.disabled=true;
+        add.textContent='At limit';
+      }
       $('.detail-deck').textContent = `Adding to: ${state.draft.name} · unsaved changes`;
       toast(`${detailCard.name} added to ${sectionName(section)} Deck.`);
       refreshDeckWorkspace();

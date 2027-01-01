@@ -5,6 +5,7 @@ import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {normalizeCard,cardCopyName,isExtra} from '../src/core.js';
+import {edisonCatalog,edisonLimit,maxCopies} from '../src/duel/edison.js';
 import {loadSoloCatalog} from '../src/duel/solo-catalog.js';
 import {supportedPool,ERA_END} from '../src/duel/catalog.js';
 import {defaultSide,eligibleSets,generateDeck,expandDeck,prepareAIDeck,seededRandom,validateDuelDeck} from '../src/duel/decks.js';
@@ -12,16 +13,19 @@ import {loadNativeRules} from '../src/duel/native-loader.js';
 import {createNativeBackend} from '../src/duel/native-engine.js';
 
 const pinned=process.env.DUEL_CARD_SNAPSHOT?null:await loadSoloCatalog(async url=>new Response(await readFile(url)));
-const cards=pinned?.cards??JSON.parse(await readFile(process.env.DUEL_CARD_SNAPSHOT,'utf8')).data.map(normalizeCard);
-const pool=supportedPool(cards),byName=new Map(pool.map(c=>[c.name,c])),get=name=>{assert.ok(byName.has(name),name);return byName.get(name);};
+const edison=process.env.AUDIT_RULES_VERSION==='4';
+const auditSide=()=>({...defaultSide(),format:edison?'edison':'lab'});
+const base=pinned?.cards??JSON.parse(await readFile(process.env.DUEL_CARD_SNAPSHOT,'utf8')).data.map(normalizeCard);
+const cards=edison?edisonCatalog(base):base;
+const pool=supportedPool(cards).filter(c=>!edison||edisonLimit(c)),byName=new Map(cards.map(c=>[c.name,c])),get=name=>{assert.ok(byName.has(name),name);return byName.get(name);};
 const sets=process.env.DUEL_SET_SNAPSHOT?JSON.parse(await readFile(process.env.DUEL_SET_SNAPSHOT,'utf8')).filter(s=>s.tcg_date&&s.tcg_date<=ERA_END).map(s=>({name:s.set_name,date:s.tcg_date})):pinned?.sets??[];
 const probePool=pool.filter(c=>!process.env.AUDIT_FROM||c.tcgDate>=process.env.AUDIT_FROM);
 const output=resolve(process.env.AUDIT_OUT||'audit-output');await mkdir(output,{recursive:true});
 const games=Number(process.env.AUDIT_GAMES??300),gameStart=Number(process.env.AUDIT_GAME_START||0),limit=Number(process.env.AUDIT_LIMIT||pool.length),start=Number(process.env.AUDIT_SEED||1001);
 const offset=Number(process.env.AUDIT_OFFSET||0);
-const probeSide=Number(process.env.AUDIT_SIDE||0),aiSizes=(process.env.AUDIT_AI_SIZES||'30,40,60').split(',').map(Number);
+const probeSide=Number(process.env.AUDIT_SIDE||0),aiSizes=(process.env.AUDIT_AI_SIZES||(edison?'40,50,60':'30,40,60')).split(',').map(Number);
 assert.ok([0,1].includes(probeSide));assert.ok(aiSizes.length&&aiSizes.every(n=>Number.isInteger(n)&&n>=30&&n<=60));
-const report={eraEnd:ERA_END,archive:cards.length,eligible:pool.length,started:new Date().toISOString(),probes:0,games:0,completedGames:0,actions:0,replays:0,failures:[],timeouts:[],messages:{},prompts:{},types:{},effects:[],cards:[]};
+const report={format:auditSide().format,eraEnd:ERA_END,archive:cards.length,eligible:pool.length,started:new Date().toISOString(),probes:0,games:0,completedGames:0,actions:0,replays:0,failures:[],timeouts:[],messages:{},prompts:{},types:{},effects:[],cards:[]};
 const coverage=new Map(pool.map(c=>[c.id,{id:c.id,name:c.name,contexts:[],drawn:false,played:false,activated:false,resolved:false}])),effects=new Set();
 let currentEvents=[];
 const pack=await loadNativeRules({fetchImpl:async url=>new Response(await readFile(url)),wasmBinary:await readFile(new URL('../vendor/ocgcore/lib/ocgcore.sync.wasm',import.meta.url))});
@@ -57,7 +61,7 @@ async function replay(s){const saved=engine.exportMatch(s),restored=await engine
 async function run(label,decks,options,{probe=null,battleProbe=false,cap=180,full=false,replayAt=0,replayEnd=false}={}){
   let s,lastReplay=null,steps=0,replayed=false,battleCommitted=false,lastPrompt='',staging=new Map();const recent=[];
   try{
-    if(full)for(const [side,deck] of decks.entries())assert.deepEqual(validateDuelDeck({sections:{main:deck.main.map(card=>({card,quantity:1})),extra:deck.extra.map(card=>({card,quantity:1})),side:[]}},cards,defaultSide(),{min:side===1?30:40,max:60}),[],'Full-game decks must pass the app’s actual deck validator');
+    if(full)for(const [side,deck] of decks.entries())assert.deepEqual(validateDuelDeck({sections:{main:deck.main.map(card=>({card,quantity:1})),extra:deck.extra.map(card=>({card,quantity:1})),side:[]}},cards,auditSide(),{min:side===1?30:40,max:60}),[],'Full-game decks must pass the app’s actual deck validator');
     currentEvents=[];s=await engine.createMatch(decks,{cards,rulesVersion:Number(process.env.AUDIT_RULES_VERSION||3),randomVersion:process.env.AUDIT_RANDOM_VERSION?Number(process.env.AUDIT_RANDOM_VERSION):3,...options});inspect(s);
     while(s.winner===null&&steps<cap&&(full||s.turn<3||s.choice||s.window)){
       const side=s.actions[0].length?0:1,actions=s.actions[side];let action;
@@ -116,22 +120,23 @@ if(process.env.AUDIT_FLIPS==='1')for(const [index,card] of probePool.filter(c=>/
   hands[probeSide]=['Mystical Elf','Gemini Elf','Dark Magician'].map(get);decks[probeSide].main[0]=card;
   await run(`battleFlip:${card.name}`,decks,{seed:start+index,first:probeSide,openingHands:hands,initialFields:fields},{probe:card,battleProbe:true,cap:300,replayAt:3,replayEnd:true});
 }
-const available=eligibleSets(cards,sets,defaultSide()).filter(s=>!s.problem),sources=[defaultSide(),...available.map(s=>({...defaultSide(),source:'set',set:s.name}))];
+const available=eligibleSets(cards,sets,auditSide()).filter(s=>!s.problem),sources=[auditSide(),...available.map(s=>({...auditSide(),source:'set',set:s.name}))];
 const shuffle=(values,seed)=>{const a=[...values],random=seededRandom(seed);for(let i=a.length-1;i;i--){const j=Math.floor(random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
-const staples=['Gemini Elf','Mechanicalchaser','Spear Dragon','D.D. Warrior Lady','Mystical Elf','Pot of Greed','Raigeki','Mystical Space Typhoon','Mirror Force','Monster Reborn','Graceful Charity','Waboku'];
+const staples=edison?['Gemini Elf','Mechanicalchaser','Spear Dragon','D.D. Warrior Lady','Mystical Elf','Book of Moon','Sakuretsu Armor','Mystical Space Typhoon','Mirror Force','Waboku','Fissure','Smashing Ground','Gene-Warped Warwolf','Dust Tornado','Rush Recklessly','Trap Hole','Giant Soldier of Stone','Axe Raider','Dark Blade','Vorse Raider','Luster Dragon'].filter(name=>byName.has(name)&&edisonLimit(get(name))):['Gemini Elf','Mechanicalchaser','Spear Dragon','D.D. Warrior Lady','Mystical Elf','Pot of Greed','Raigeki','Mystical Space Typhoon','Mirror Force','Monster Reborn','Graceful Charity','Waboku'];
 function coverageDeck(index,size=40){
   const list=shuffle(pool.filter(c=>!isExtra(c)),Math.floor(index/50)+71),main=[],counts=new Map();
-  const add=c=>{const name=cardCopyName(c);if(main.length>=size||(counts.get(name)||0)>=3)return;main.push(c);counts.set(name,(counts.get(name)||0)+1);};
+  const add=c=>{const name=cardCopyName(c);if(main.length>=size||(counts.get(name)||0)>=maxCopies(c,auditSide()))return;main.push(c);counts.set(name,(counts.get(name)||0)+1);};
   for(let n=0;n<20;n++)add(list[(index*20+n)%list.length]);
-  for(let n=0;main.length<size;n++)add(get(staples[n%staples.length]));
+  for(let n=0;main.length<size&&n<staples.length*3;n++)add(get(staples[n%staples.length]));
+  for(const card of list){if(main.length===size)break;add(card);}
   return {name:'Coverage '+index,main,extra:pool.filter(c=>isExtra(c)).slice(index%5,index%5+15)};
 }
 for(let n=gameStart;n<gameStart+games;n++){
   const aiSize=aiSizes[n%aiSizes.length];
   const seed=start+n,coverageGame=n%3===0,decks=coverageGame?[coverageDeck(n*2),coverageDeck(n*2+1,aiSize)]:[0,1].map(side=>expandDeck(generateDeck(cards,sources[(n+side*7)%sources.length],sets,seed*97+side),cards));
-  const saved={sections:{main:decks[1].main.map(card=>({card,quantity:1})),extra:decks[1].extra.map(card=>({card,quantity:1})),side:[]}};decks[1]=expandDeck(prepareAIDeck(saved,cards,{...defaultSide(),size:aiSize},seed*37),cards);
+  const saved={sections:{main:decks[1].main.map(card=>({card,quantity:1})),extra:decks[1].extra.map(card=>({card,quantity:1})),side:[]}};decks[1]=expandDeck(prepareAIDeck(saved,cards,{...auditSide(),size:aiSize},seed*37),cards);
   report.aiDeckSizes??={};report.aiDeckSizes[aiSize]=(report.aiDeckSizes[aiSize]||0)+1;
-  await run(`game:${n}:ai${aiSize}:${coverageGame?'coverage':sources[n%sources.length].set||'random'}`,decks,{seed,first:n%2,lp:n%4===0?4000:8000},{full:true,cap:Number(process.env.AUDIT_MAX_ACTIONS||2500),replayAt:n%10===0?25:0});
+  await run(`game:${n}:ai${aiSize}:${coverageGame?'coverage':sources[n%sources.length].set||'random'}`,decks,{seed,first:n%2,lp:!edison&&n%4===0?4000:8000},{full:true,cap:Number(process.env.AUDIT_MAX_ACTIONS||2500),replayAt:n%10===0?25:0});
   if((n+1)%20===0)console.log(JSON.stringify({stage:'games',games:report.games,finished:report.completedGames,failures:report.failures.length,timeouts:report.timeouts.length,actions:report.actions,effects:effects.size}));
 }
 report.finished=new Date().toISOString();report.effects=[...effects].sort();report.cards=[...coverage.values()];

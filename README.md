@@ -1,8 +1,20 @@
-# Duel Atlas · v0.7.1
+# Duel Atlas · v0.8.0
 
-A mobile-first Yu-Gi-Oh! PWA with a full card archive, local deck workshop, and **Solo Duel · 2010 Lab**. The app is static HTML, CSS and ES-module JavaScript, with an offline synchronous WebAssembly rules runtime. It needs no custom backend, account, duel server, WebRTC, or multiplayer service.
+A mobile-first Yu-Gi-Oh! PWA with a full card archive, local deck workshop, and **Solo Duel · Edison and 2010 Lab**. The app is static HTML, CSS and ES-module JavaScript, with an offline synchronous WebAssembly rules runtime. It needs no custom backend, account, duel server, WebRTC, or multiplayer service.
 
 Live app: https://Owningturtle287.github.io/Yu-Gi-Oh-Custom-Dueling/
+
+## What changed in 0.8.0
+
+**Edison** is the default. Select the format button at the top to switch to **Lab** for the online archive, the broader 2010 Solo pool and modern rules. Saved duels replay their original rules.
+
+The offline archive has 3,675 Edison-era entries. The builder and Solo admit 3,632 playable cards. The March 2010 list excludes 43 cards and limits 70 to one copy and 19 to two. Copies count across all three sections. Decks use 40–60 Main, 0–15 Extra and 0–15 Side. Solo remains a single game. Side cards count for legality and stay out of play.
+
+New Edison games use 8,000 LP, first-turn draw, ignition priority, one active Field Spell and TCG trigger ordering. The rules pack adapts selected pre-errata effects, including Sangan, Rescue Cat, Brionac, Goyo Guardian, Quickdraw Synchron, Ryko and Future Fusion. Many scripts and descriptions still come from the modern pack. Historical card-specific rulings are only partially covered.
+
+**Field** highlights responses. Select a glowing card or pile to read it and choose whether to activate. **Respond** opens the full list. **Auto** is the default and passes quiet timing checks while highlighting event responses. **Ask** opens the detailed preview each time. **Pass this turn** declines optional responses including attacks and chains until the turn changes or you undo it. Required decisions and phase triggers remain. Desktop shortcuts include Space or right-click to pass once and R to adjust timing.
+
+The [Edison rules and card database](https://www.edisonformat.com/) and the [March 2010 list](https://www.edisonarena.com/edison-banlist) inform the format. Rebuild the reviewed ID snapshot with `node scripts/pin-edison.mjs /path/to/cardinfo.json` using the YGOPRODeck misc-info snapshot. The generated module records its digest. Verify historical differences and promotions whenever updating that pool.
 
 ## What changed in 0.7.1
 
@@ -136,11 +148,11 @@ Quick red/green quantity controls edit cards without opening them or resetting s
 
 Release-year filters use the earliest valid API date in the chosen region, including December 31. A missing date is not invented from a reprint set. Current-year browsing includes unverified dates so OCG-only and undated entries remain discoverable; dated future releases remain excluded. Historical filters use verified dates and current card text, without past banlists. API metadata can be corrected upstream; **Refresh archive** requests a new snapshot. Old cache schemas refresh once and still fall back safely offline.
 
-## Solo Duel · 2010 Lab
+## Solo Duel · Edison and Lab
 
-**2010 card pool · modern rules · no banlist.** Mobile keeps the arena in landscape on portrait phones. Desktop stays upright. Monster and Spell/Trap slots have distinct symbols, and each duelist has a separate color and LP gauge. Tap the latest move or open the log for full details. Swipe along long hands, or use **2×** for a larger shelf. On a keyboard use **1–9** to inspect a hand card, **H** for hand size, **L** for the log and **Escape** for the duel menu.
+**Edison** uses the April 2010 pool. **Lab** uses modern rules without a banlist. Mobile keeps the arena in landscape on portrait phones. Desktop stays upright. Monster and Spell/Trap slots have distinct symbols, and each duelist has a separate color and LP gauge. Tap the latest move or open the log for full details. Swipe along long hands, or use **2×** for a larger shelf. On a keyboard use **1–9** to inspect a hand card, **H** for hand size, **L** for the log and **Escape** for the duel menu.
 
-**Your deck / AI deck** can use saved decks, random cards or cards from a dated set. Eligibility includes the TCG cutoff through December 31, 2010, monster race, attribute, subtype and Spell/Trap switches. Balanced generation reserves starters and checks recognized summon routes. True random applies fewer curve constraints. Both respect hard filters and copy limits. Saved AI decks play as authored unless you request a resize. Preview changes before starting. AI set supplements stay within the selected filters.
+**Your deck / AI deck** can use saved decks, random cards or cards from a dated set. Eligibility includes a cutoff within the selected pool, monster race, attribute, subtype and Spell/Trap switches. Balanced generation reserves starters and checks recognized summon routes. True random applies fewer curve constraints. Both respect hard filters and copy limits. Saved AI decks play as authored unless you request a resize. Preview changes before starting. AI set supplements stay within the selected filters.
 
 **Match** offers Casual, Standard and Strategic difficulty independently of decision speed. The AI uses its own cards and public information. The native core determines legal choices.
 
@@ -148,7 +160,7 @@ Release-year filters use the earliest valid API date in the chosen region, inclu
 
 The player automatically draws and reaches Main 1. Tap a card to inspect it; legal shortcuts appear on field cards. Targets and Tributes highlight on the board; directional arrows show attack source and destination. Tribute Summon / Tribute Set are labeled explicitly. Multi-card costs show selected cards and **Confirm**; **Cards** opens a compact picker for mixed field/pile targets. Card declarations have a searchable picker. Effect ordering and counter allocations can be reset before confirming. The native core supplies legal actions and validates every actual response.
 
-**Response cards** appear when the core offers a legal effect. Read the timing context and effect text, then activate or pass. **Pass once** declines this opportunity. **Auto-pass** declines optional response opportunities for the current turn, including attacks, summons, chains, Damage Step responses and optional triggered effects. End/Standby Phase triggers still ask explicitly. It never chooses required targets, costs, effect options or coin calls. **Undo / Ask again** restores prompts. It resets automatically next turn. Mandatory activations do not ask for confirmation; actual mandatory target, cost, search and ordering choices still ask for input. Closing a preview returns to the field; **Review card** reopens it.
+**Response cards** glow when the core offers a legal effect. Choose Ask to open previews automatically. Read the timing context and effect text, then activate or pass. **Pass once** declines this opportunity. **Auto-pass** declines optional response opportunities for the current turn, including attacks, summons, chains, Damage Step responses and optional triggered effects. End/Standby Phase triggers still ask explicitly. It never chooses required targets, costs, effect options or coin calls. **Undo / Ask again** restores prompts. It resets automatically next turn. Mandatory activations do not ask for confirmation; actual mandatory target, cost, search and ordering choices still ask for input. Closing a preview returns to the field; **Review card** reopens it.
 
 For a face-down defender, choose **Pass once** at attack declaration/start, then activate Castle Walls at **Before damage calculation**, after the defender is revealed. Its +500 DEF applies before battle comparison; Flip effects resolve after calculation. Only effects the core permits are offered at each checkpoint. Timing follows the [official Konami Damage Step guide](https://www.yugioh-card.com/eu/play/damage-step-rules/) and [fast-effect timing chart](https://www.yugioh-card.com/eu/play/fast-effect-timing/), using current card text rather than historical errata.
 
@@ -156,11 +168,11 @@ The log button opens chronological events with filters and a jump-to-latest cont
 
 ### Coverage and limits
 
-The Solo catalog was built from 14,764 archive records, with 4,148 dated TCG records after reconciliation through December 31, 2010. **All 4,136 playable deck cards are supported**, adding 1,966 to the 2006 pool. Exclusions are collector prizes, the deck-profile placeholder, effect-created Tokens, and the attendance-restricted promotional card Get Your Game On!; they remain searchable. The offline pack contains 4,103 original Lua scripts/helpers, including transitive dependencies and alternate IDs. **Solo → Rules & cards → Browse card support** shows installed coverage.
+The Lab catalog was built from 14,764 archive records, with 4,148 dated TCG records after reconciliation through December 31, 2010. **All 4,136 playable deck cards are supported**, adding 1,966 to the 2006 pool. Exclusions are collector prizes, the deck-profile placeholder, effect-created Tokens, and the attendance-restricted promotional card Get Your Game On!; they remain searchable. The offline pack contains 4,103 original Lua scripts/helpers, including transitive dependencies and alternate IDs. **Solo → Rules & cards → Browse card support** shows installed coverage.
 
 Synchro Summons use the native core's exact material requirements, including named Tuners, Synchro Tuners and multiple-Tuner procedures. They do not consume the regular Normal Summon. Decks and year/set filters keep post-2010 cards out of Solo. Current errata and modern turn rules remain in use; this is not a historical 2010 banlist or priority emulator.
 
-Dueling uses the pinned upstream core/card scripts and their current errata, modern turn rules (five opening cards; first player skips the first draw and Battle Phase; six-card hand limit), separate Field zones, three copies and no banlist. **This is an early functionality-testing release, not an exact historical tournament emulator.** Exhaustive card-combination certification is not claimed. AI combines bounded combat planning, resource evaluation and explicit card-intent hints with conservative fallbacks; it has no exhaustive combo library or full duel-tree search. Side decking, historical text/rulings and multiplayer are not implemented. A live match stays in memory while navigating. Automatic checkpoints appear under Saved duels after a reload; Save & exit creates an explicit manual save. Recovery depends on available browser storage, and Exit duel discards the current checkpoint. Saved decks and settings persist locally.
+Lab uses the pinned upstream core/card scripts and their current errata, modern turn rules (five opening cards; first player skips the first draw and Battle Phase; six-card hand limit), separate Field zones, three copies and no banlist. **This is an early functionality-testing release, not an exact historical tournament emulator.** Exhaustive card-combination certification is not claimed. AI combines bounded combat planning, resource evaluation and explicit card-intent hints with conservative fallbacks; it has no exhaustive combo library or full duel-tree search. Match sideboarding and multiplayer are unavailable. Historical text and ruling changes are specific to Edison. A live match stays in memory while navigating. Automatic checkpoints appear under Saved duels after a reload; Save & exit creates an explicit manual save. Recovery depends on available browser storage, and Exit duel discards the current checkpoint. Saved decks and settings persist locally.
 
 The old pure engine remains as a regression fixture; production Solo uses `native-engine.js`. No unsupported card is silently converted into a Normal Monster.
 
