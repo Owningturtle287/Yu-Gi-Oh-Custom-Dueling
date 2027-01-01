@@ -1,3 +1,5 @@
+import {edisonScripts} from './edison-rules.js';
+import {edisonLimit,originalEffects} from './edison.js';
 import {nativeCode} from './card-identity.js';
 import {createAIMemory,observePublic,rememberCard,rememberMove,forgetShuffle,notePattern} from './ai-memory.js';
 import { defaultNativeRules } from './native-loader.js';
@@ -39,12 +41,17 @@ export function createNativeBackend({rules=defaultNativeRules}={}) {
   async function createMatch(decks,{seed=freshSeed(),randomVersion=3,rulesVersion=3,promptVersion=2,revealVersion=2,identityVersion=2,first=0,lp=8000,cards=[],eligibility=[],openingHands=null,initialFields=null,codeVersion=2}={}) {
     if(![1,2].includes(identityVersion))throw new Error('Unsupported saved duel identity version.');
     if(![1,2,3].includes(randomVersion))throw new Error('Unsupported saved duel randomness version.');
-    if(![1,2,3].includes(rulesVersion))throw new Error('Unsupported saved duel rules version.');
+    if(![1,2,3,4].includes(rulesVersion))throw new Error('Unsupported saved duel rules version.');
     if(![1,2].includes(promptVersion))throw new Error('Unsupported saved duel prompt version.');
     if(![1,2].includes(revealVersion))throw new Error('Unsupported saved duel reveal version.');
     const pack=await rules(),{module:m,lib,records}=pack;
-    const scripts=rulesVersion===1?{...pack.scripts,'c16768387.lua':pack.scripts['c16768387.lua'].replace('Duel.SortDecktop(tp,tp,ac)','Duel.SortDecktop(tp,tp,ct)')}:pack.scripts;
-    const api=new Map([...cards,...(openingHands||[]).flat(),...(initialFields||[]).flatMap(p=>Object.values(p).flat().filter(Boolean).map(c=>c.card)),...decks.flatMap(d=>[...d.main,...d.extra])].map(c=>[c.id,c]));
+    const edison=rulesVersion===4;
+    if(edison)cards=cards.filter(edisonLimit);
+    const scripts=edison?edisonScripts(pack.scripts):rulesVersion===1?{...pack.scripts,'c16768387.lua':pack.scripts['c16768387.lua'].replace('Duel.SortDecktop(tp,tp,ac)','Duel.SortDecktop(tp,tp,ct)')}:pack.scripts;
+    const api=new Map([...cards,...(openingHands||[]).flat(),...(initialFields||[]).flatMap(p=>Object.values(p).flat().filter(Boolean).map(c=>c.card)),...decks.flatMap(d=>[...d.main,...d.extra])].map(c=>{
+      const desc=edison&&originalEffects[nativeCode(c.id)];
+      return [c.id,desc?{...c,desc}:c];
+    }));
     if(![1,2].includes(codeVersion))throw Error('Unsupported native card identity revision.');
     const canonical=new Map(),preferred=new Map();
     for(const card of api.values()){
@@ -57,14 +64,19 @@ export function createNativeBackend({rules=defaultNativeRules}={}) {
       return {code,alias:0,setcodes:[],type:card.type==='Normal Monster'?17:card.type==='Spell Card'?2:card.type==='Trap Card'?4:33,level:card.level||0,attack:card.atk||0,defense:card.def||0,race:m.OcgRace[card.race?.toUpperCase().replace(/[^A-Z0-9]/g,'')]||1n,attribute:m.OcgAttribute[card.attribute]||0,lscale:0,rscale:0,link_marker:0};
     };
     const errors=[];
-    const handle=lib.createDuel({flags:(rulesVersion>=3?m.OcgDuelMode.MODE_MR5&~m.OcgDuelMode.EMZONE:m.OcgDuelMode.MODE_MR5)|m.OcgDuelMode.TCG_SEGOC_NONPUBLIC|m.OcgDuelMode.TCG_SEGOC_FIRSTTRIGGER,seed:nativeSeed(seed,randomVersion),team1:{startingLP:lp,startingDrawCount:openingHands?0:5,drawCountPerTurn:1},team2:{startingLP:lp,startingDrawCount:openingHands?0:5,drawCountPerTurn:1},cardReader,scriptReader:name=>scripts[name]||null,errorHandler:(_type,text)=>errors.push(text)});
+    // MR1 restores the opening draw, ignition priority and shared Field Spell.
+    // Keep TCG simultaneous-trigger ordering in both formats.
+    const modes=m.OcgDuelMode;
+    const mode=edison?modes.MODE_MR1|modes.SIX_STEP_BATLLE_STEP:
+      rulesVersion>=3?modes.MODE_MR5&~modes.EMZONE:modes.MODE_MR5;
+    const handle=lib.createDuel({flags:mode|modes.TCG_SEGOC_NONPUBLIC|modes.TCG_SEGOC_FIRSTTRIGGER,seed:nativeSeed(seed,randomVersion),team1:{startingLP:lp,startingDrawCount:openingHands?0:5,drawCountPerTurn:1},team2:{startingLP:lp,startingDrawCount:openingHands?0:5,drawCountPerTurn:1},cardReader,scriptReader:name=>scripts[name]||null,errorHandler:(_type,text)=>errors.push(text)});
     if(!handle)throw new Error('The duel rules engine could not start.');
-    const id='native-'+(++nextMatch),r={id,...pack,handle,api,preferred,canonical,cardReader,first,errors,reply:new Map(),epoch:0,promptSequence:0,revealSequence:0,uid:0,prompt:null,selected:[],lastAttack:null,hint:'Choose cards',sourceUid:null};
+    const id='native-'+(++nextMatch),r={id,...pack,scripts,handle,api,preferred,canonical,cardReader,first,errors,reply:new Map(),epoch:0,promptSequence:0,revealSequence:0,uid:0,prompt:null,selected:[],lastAttack:null,hint:'Choose cards',sourceUid:null};
     r.bootstrap=structuredClone({decks,options:{seed,codeVersion,randomVersion,rulesVersion,promptVersion,revealVersion,identityVersion,first,lp,eligibility,openingHands,initialFields}});r.history=[];r.identities=new Map();
     r.life=[lp,lp];
     r.reason=Object.fromEntries([...scripts['constant.lua'].matchAll(/^REASON_(\w+)\s*=\s*(0x[\da-f]+|\d+)/gmi)].map(([,key,value])=>[key,Number(value)]));
     r.side=team=>team===0?first:1-first;r.team=side=>side===first?0:1;
-    r.state={aiMemory:createAIMemory(cards,eligibility),version:2,runtimeId:id,players:decks.map(d=>({...emptyPlayer(d.name),lp})),turn:0,normalSummons:[0,0],active:first,phase:'draw',seed:seed>>>0,serial:0,log:[],lastEvent:null,winner:null,chain:[],window:null,pending:null,choice:null,actions:[[],[]],visualAction:null};
+    r.state={format:edison?'edison':'lab',aiMemory:createAIMemory(cards,eligibility),version:2,runtimeId:id,players:decks.map(d=>({...emptyPlayer(d.name),lp})),turn:0,normalSummons:[0,0],active:first,phase:'draw',seed:seed>>>0,serial:0,log:[],lastEvent:null,winner:null,chain:[],window:null,pending:null,choice:null,actions:[[],[]],visualAction:null};
     try {
       for(const f of ['constant.lua','utility.lua'])if(!lib.loadScript(handle,f,scripts[f]))throw new Error('Could not initialize '+f);
       decks.forEach((deck,side)=>{
@@ -242,9 +254,9 @@ export function createNativeBackend({rules=defaultNativeRules}={}) {
         log(r,`${who(entry.side)} activated ${entry.card.name} · chain link ${msg.chain_size}. ${effectBrief(entry.card,entry.effectText)}`,'activate',[card?.uid].filter(Boolean),entry.side,{chainNotice:{stage:'add',chainId:s.chainId,link:msg.chain_size,total:s.chain.length,side:entry.side,card:entry.card,text},effectNotice:{uid:entry.uid,card:entry.card,stage:'activate',text,chainLink:msg.chain_size}});break;
       }
       case T.CHAIN_END:if(s.chain.length)s.lastChain={total:s.chain.length,links:s.chain.map((c,i)=>({link:c.chainLink||i+1,side:c.side,name:c.card.name,card:c.card,status:c.status||'resolved'})).reverse()};if(s.chain.length)log(r,'Chain complete. All links have finished.','chain',[],s.active,{chainNotice:{stage:'complete',chainId:s.chainId,total:s.chain.length}});s.chainId=null;s.declinedAttacks=[[],[]];s.chain=[];r.sourceUid=null;r.resolving=null;r.automaticSource=null;r.subeffectSource=null;break;
-      case T.CHAIN_SOLVING:{const link=s.chain[msg.chain_size-1];r.resolving=link||null;r.subeffectSource=null;if(link){link.solveStart=s.serial;link.status='resolving';}log(r,`Resolving ${link?.card.name||'effect'} · chain link ${msg.chain_size}${s.chain.length>1?' (newest links resolve first)':''}.`,'effect',link?.uid?[link.uid]:[],link?.side,{chainNotice:{stage:'resolving',chainId:s.chainId,link:msg.chain_size,total:s.chain.length,side:link?.side,card:link?.card}});break;}
+      case T.CHAIN_SOLVING:{const link=s.chain[msg.chain_size-1];r.resolving=link||null;r.subeffectSource=null;if(link){link.solveStart=s.serial;if(!link.negated)link.status='resolving';}log(r,`Resolving ${link?.card.name||'effect'} · chain link ${msg.chain_size}${s.chain.length>1?' (newest links resolve first)':''}.`,'effect',link?.uid?[link.uid]:[],link?.side,{chainNotice:{stage:'resolving',chainId:s.chainId,link:msg.chain_size,total:s.chain.length,side:link?.side,card:link?.card}});break;}
       case T.CHAIN_SOLVED:{
-        const link=r.resolving;resolvedStats(r,link);
+        const link=s.chain[msg.chain_size-1];if(link&&!link.negated)resolvedStats(r,link);
         if(link&&!link.negated&&link.card.name==='Waboku'){s.turnEffects??=[];s.turnEffects.push({name:link.card.name,side:link.side});}
         if(link){
           if(link.card.id===79106360&&s.excavationReport?.chainId===s.chainId){for(const group of s.excavationReport.groups){const side=group.cards[0]?.controller;group.remaining=s.players[side].deck.length;group.completed=true;}}
@@ -254,9 +266,12 @@ export function createNativeBackend({rules=defaultNativeRules}={}) {
           const noTargets=required&&!outcomes.length?`No cards changed. This Flip effect needs exactly ${required} legal monsters to target. A monster already destroyed by this battle cannot be targeted.`:'';
           const text=link.negated?`This effect was negated${link.negatedBy?' by '+link.negatedBy:''}; its effect does not apply.`:outcomes.slice(-2).join(' ')||noTargets||(ready?effectExplanation(link.card,{phase:s.phase}):'Effect resolved. See the duel feed for the sequence; any ongoing effect follows this card’s conditions.');
           link.status=link.negated?'negated':'resolved';
-          notice(r,link,link.negated?'negated':ready?'ready':'resolve',text,msg.chain_size);if(!link.negationNoticed)s.log.at(-1).chainNotice={stage:link.negated?'negated':'resolved',chainId:s.chainId,link:msg.chain_size,total:s.chain.length,side:link.side,card:link.card,text};
+          if(!link.negationNoticed){
+            notice(r,link,link.negated?'negated':ready?'ready':'resolve',text,msg.chain_size);
+            s.log.at(-1).chainNotice={stage:link.negated?'negated':'resolved',chainId:s.chainId,link:msg.chain_size,total:s.chain.length,side:link.side,card:link.card,text};
+          }
         }
-        if(link?.card.name==='Exchange')log(r,'Exchange changes the cards in each hand; it does not grant an additional Normal Summon/Set.','effect',[link.uid].filter(Boolean),link.side);
+        if(!link?.negated&&link?.card.name==='Exchange')log(r,'Exchange changes the cards in each hand; it does not grant an additional Normal Summon/Set.','effect',[link.uid].filter(Boolean),link.side);
         r.resolving=null;r.subeffectSource=null;r.automaticSource=null;break;
       }
       case T.CHAIN_NEGATED:case T.CHAIN_DISABLED:{const link=s.chain[msg.chain_size-1],source=msg.type===T.CHAIN_DISABLED&&r.battleNegation&&r.battleNegation.target===link?.uid?r.battleNegation.source:null;if(link){link.negated=true;link.status='negated';if(source)link.negatedBy=source.card.name;notice(r,link,'negated',`This effect was negated${source?' by '+source.card.name:''}; it will not apply.`,msg.chain_size);link.negationNoticed=true;s.log.at(-1).chainNotice={stage:'negated',chainId:s.chainId,link:msg.chain_size,total:s.chain.length,side:link.side,card:link.card,text:'This effect was negated; it does not apply.'};}log(r,`${link?.card.name||'Effect'} · chain link ${msg.chain_size} was negated${source?' by '+source.card.name+' (another face-up Fiend is controlled)':''}; its effect will not apply.`,'effect',link?.uid?[link.uid]:[],link?.side);break;}
@@ -399,7 +414,13 @@ export function createNativeBackend({rules=defaultNativeRules}={}) {
     if(p.type===T.SELECT_CHAIN){
       const timing=p.hint_timing|p.hint_timing_other,H=m.OcgHintTiming;
       const context=timing&H.MAIN_END?`Before ${PHASE_LABELS[s.phase]} ends, you may activate a legal fast effect.`:timing&(H.SUMMON|H.SPSUMMON|H.FLIPSUMMON)?'A monster was summoned. You may respond before play continues.':timing&H.CHAIN_END?'The previous chain has finished. You may start a new response chain.':`You may activate a legal fast effect during ${PHASE_LABELS[s.phase]}.`;
-      s.window={priority:side,promptId:`${r.id}:p${r.promptSequence}`,forced:p.forced,phaseTrigger:p.selects.some(item=>!!phaseEffectText(descriptor(r,item.code),s.phase)),battleStep:s.battleStep,timing:battleContext(s)||context,event:{kind:s.pending?.kind||((timing&(H.SUMMON|H.SPSUMMON|H.FLIPSUMMON))?'summon':s.chain.length?'chain':'phase'),side:s.active}};
+      // The engine advertises generic fast effects after drawing, leaving
+      // Draw/Standby and setting cards. Preserve event-specific responses
+      // (spe_count), actual triggers, chains and all combat windows.
+      const routine=H.DRAW_PHASE|H.STANDBY_PHASE|H.MSET|H.SSET;
+      const quietTiming=(timing&~routine)===0||
+        (s.phase==='draw'&&timing===(H.DRAW|H.TOHAND));
+      s.window={priority:side,promptId:`${r.id}:p${r.promptSequence}`,forced:p.forced,quiet:quietTiming&&p.spe_count===0&&!s.pending&&!s.chain.length&&!s.battleStep&&s.phase!=='battle',phaseTrigger:p.selects.some(item=>!!phaseEffectText(descriptor(r,item.code),s.phase)),battleStep:s.battleStep,timing:battleContext(s)||context,event:{kind:s.pending?.kind||((timing&(H.SUMMON|H.SPSUMMON|H.FLIPSUMMON))?'summon':s.chain.length?'chain':'phase'),side:s.active}};
       if(!p.forced)add({type:'PASS'},{type:R.SELECT_CHAIN,index:null});
       p.selects.forEach((item,index)=>located(item,'ACTIVATE','Activate '+descriptor(r,item.code).name,{type:R.SELECT_CHAIN,index},{effectText:actionText(item)}));return;
     }

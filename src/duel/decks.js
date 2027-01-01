@@ -1,3 +1,4 @@
+import {EDISON, EDISON_END, edisonStatus, maxCopies} from './edison.js';
 import { createDeck, normalizeCard, cardCopyName, isExtra } from '../core.js';
 import {cardIndex,nativeCode,withArt} from './card-identity.js';
 import {summonable,starter,tuner,copies,fusionNames,extraRoute,ritualPair} from './routes.js';
@@ -11,63 +12,71 @@ export const deckSize=value=>Number.isInteger(Number(value))&&Number(value)>=30&
 export const defaultSide = () => ({ source: 'cards', deckId: '', cutoff: ERA_END, race: '', attribute: '', subtype: '', mechanic:'', spellTrapType:'', spells: true, traps: true, set: '', size:40, supplement:false, mode:'balanced',resize:false });
 export function poolFor(cards, settings) {
   const cutoff = /^\d{4}-\d\d-\d\d$/.test(settings.cutoff || '') && settings.cutoff <= ERA_END ? settings.cutoff : ERA_END;
-  return supportedPool(cards).filter(card => card.tcgDate <= cutoff && (isMonster(card)?matchesMonsterFilters(card,settings):matchesSpellTrapType(card,settings.spellTrapType)) && (settings.spells || card.type !== 'Spell Card') && (settings.traps || card.type !== 'Trap Card'));
+  return supportedPool(cards).filter(card => maxCopies(card,settings)>0 && card.tcgDate <= cutoff && (isMonster(card)?matchesMonsterFilters(card,settings):matchesSpellTrapType(card,settings.spellTrapType)) && (settings.spells || card.type !== 'Spell Card') && (settings.traps || card.type !== 'Trap Card'));
 }
 export const setLabel=set=>`${set.name}${validReleaseDate(set.date)?' ('+set.date.slice(0,4)+')':''}`;
 export function validateDuelDeck(deck, cards, settings = defaultSide(), {min=40,max=60}={}) {
   if (!deck?.sections) return ['Choose a saved deck or create one.'];
   const issues = [], index = cardIndex(cards), allowed = new Set(poolFor(cards, settings).map(c => c.id));
+  const edison=settings.format===EDISON;
+  if(edison&&min)min=Math.max(min,40);
   const total = deck.sections.main.reduce((n, e) => n + e.quantity, 0);
   if (total < min || total > max) issues.push(`Main Deck needs ${min}–${max} cards (currently ${total}).`);
   const copies = new Map();
   for (const [section, entries] of Object.entries(deck.sections)) {
     for (const entry of entries) {
-      const name = cardCopyName(index.get(nativeCode(entry.card.id)) || entry.card), quantity = entry.quantity;
+      const card=index.get(nativeCode(entry.card.id)) || entry.card;
+      const name = cardCopyName(card), quantity = entry.quantity, limit=maxCopies(card,settings);
+      if(!limit)issues.push(card.name+' · '+edisonStatus(card));
       copies.set(name, (copies.get(name) || 0) + quantity);
-      if (!Number.isInteger(quantity) || quantity < 1 || copies.get(name) > 3) issues.push(`${name}: maximum 3 copies across Main, Extra and Side, including same-name variants.`);
+      if (!Number.isInteger(quantity) || quantity < 1 || limit && copies.get(name) > limit) issues.push(`${name}: maximum ${limit} copies across Main, Extra and Side, including same-name variants.`);
     }
-    if (section === 'side') continue; // Side Deck is never loaded into a single game.
+    if (section === 'side' && !edison) continue;
+    if (section === 'side' && entries.reduce((n,e)=>n+e.quantity,0)>15) issues.push('Side Deck exceeds 15 cards.');
     if (section === 'extra' && entries.reduce((n,e) => n+e.quantity,0)>15) issues.push('Extra Deck exceeds 15 cards.');
     for (const entry of entries) {
       const card = index.get(nativeCode(entry.card.id));
+      if (edison&&!maxCopies(card||entry.card,settings)) continue;
       if (!card || !support(card).ok) issues.push(`${entry.card.name}: ${card ? support(card).reason : 'not in the loaded archive'}.`);
-      else if (!allowed.has(card.id)) issues.push(`${card.name}: excluded by this duelist’s filters.`);
-      if (card && (isExtra(card) !== (section === 'extra'))) issues.push(`${card.name}: wrong deck section.`);
+      else if (section!=='side' && !allowed.has(card.id)) issues.push(`${card.name}: excluded by this duelist’s filters.`);
+      if (card && section!=='side' && (isExtra(card) !== (section === 'extra'))) issues.push(`${card.name}: wrong deck section.`);
     }
   }
   return [...new Set(issues)];
 }
-export function generationProblem(pool,size=40,mode='balanced') {
+const sizeFor=settings=>Math.max(settings.format===EDISON?40:30,deckSize(settings.size));
+export function generationProblem(pool,size=40,mode='balanced',settings) {
+  const capacity=cards=>[...new Map(cards.map(c=>[cardCopyName(c),maxCopies(c,settings)])).values()].reduce((n,c)=>n+c,0);
   const main = pool.filter(c => !isExtra(c));
   const low = main.filter(c => isMonster(c) && c.level <= 4 && !/Ritual/.test(c.type) && !/Must (?:first )?be Special Summoned|Cannot be Normal Summoned\/Set/i.test(c.desc||''));
-  if (new Set(main.map(cardCopyName)).size * 3 < size) return `These filters leave fewer than ${size} available card copies. Broaden them or choose another set.`;
-  if (mode!=='random'&&new Set(low.map(cardCopyName)).size * 3 < Math.ceil(size*.4)) return `These filters need at least ${Math.ceil(size*.4)} copies of Level 4 or lower monsters for a playable random deck.`;
+  if (capacity(main) < size) return `These filters leave fewer than ${size} available card copies. Broaden them or choose another set.`;
+  if (mode!=='random'&&capacity(low) < Math.ceil(size*.4)) return `These filters need at least ${Math.ceil(size*.4)} copies of Level 4 or lower monsters for a playable random deck.`;
   return '';
 }
 export function eligibleSets(cards, sets, settings) {
   const pool = poolFor(cards, settings);
-  return sets.filter(set => set.date && set.date <= (settings.cutoff || ERA_END)).map(set => {
+  return sets.filter(set => set.date && (settings.format!==EDISON||set.date<=EDISON_END&&!/^Duel Terminal/.test(set.name)) && set.date <= (settings.cutoff || ERA_END)).map(set => {
     const remaining = pool.filter(card => card.setNames?.includes(set.name));
-    return { ...set, remaining, problem: generationProblem(settings.supplement?pool:remaining,deckSize(settings.size),settings.mode) };
+    return { ...set, remaining, problem: generationProblem(settings.supplement?pool:remaining,sizeFor(settings),settings.mode,settings) };
   }).filter(set => set.remaining.length).sort((a,b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
 }
 export function generateDeck(cards, settings = defaultSide(), sets = [], seed = freshSeed()) {
   const random = seededRandom(seed);
   let pool = poolFor(cards, settings), preferred=null,label = 'Random cards';
-  const fallback=pool,size=deckSize(settings.size);
+  const fallback=pool,size=sizeFor(settings);
   if (settings.source === 'set') {
     const available = eligibleSets(cards, sets, settings).filter(set => !set.problem && (!settings.set || settings.set === set.name));
     if (!available.length) throw new Error('No released set has enough supported cards under these filters. Choose another set or broaden the filters.');
     const set = available[Math.floor(random() * available.length)];
     pool = settings.supplement?fallback:set.remaining;preferred=set.remaining;label = set.name;
   }
-  const sizeProblem=generationProblem(pool,size,settings.mode);
+  const sizeProblem=generationProblem(pool,size,settings.mode,settings);
   if(sizeProblem)throw new Error(sizeProblem);
   const deck=createDeck(label.slice(0,60));
   deck.releaseYear=Number(settings.cutoff.slice(0,4));
   const main=[],counts=new Map(),fromSet=new Set(preferred?.map(c=>c.id));
   const eligible=pool.filter(c=>!isExtra(c));
-  const available=c=>(counts.get(cardCopyName(c))||0)<3;
+  const available=c=>(counts.get(cardCopyName(c))||0)<maxCopies(c,settings);
   function take(c){
     if(!c||main.length>=size||!available(c))return false;
     const key=cardCopyName(c);
@@ -140,7 +149,7 @@ export function prepareAIDeck(saved,cards,settings,seed=freshSeed()) {
   if(issues.length)throw new Error(issues.join(' '));
   const deck=structuredClone(saved);
   if(exact)return deck;
-  const random=seededRandom(seed),size=deckSize(settings.size),index=cardIndex(cards);
+  const random=seededRandom(seed),size=sizeFor(settings),index=cardIndex(cards);
   const live=c=>index.get(nativeCode(c.id))||c;
   const extra=copies(deck.sections.extra).map(live);
   let main=copies(deck.sections.main).map(live);
@@ -160,8 +169,8 @@ export function prepareAIDeck(saved,cards,settings,seed=freshSeed()) {
   const counts=new Map();
   for(const c of [...main,...extra,...copies(deck.sections.side).map(live)])counts.set(cardCopyName(c),(counts.get(cardCopyName(c))||0)+1);
   while(main.length<size){
-    const options=pool.filter(c=>(counts.get(cardCopyName(c))||0)<3);
-    if(!options.length)throw Error(`These filters cannot fill an AI deck of ${size} cards within the three-copy limit.`);
+    const options=pool.filter(c=>(counts.get(cardCopyName(c))||0)<maxCopies(c,settings));
+    if(!options.length)throw Error(`These filters cannot fill an AI deck of ${size} cards within the copy limits.`);
     const related=options.filter(c=>main.some(m=>m.id===c.id||c.archetype&&m.archetype===c.archetype));
     const list=related.length?related:options;
     const c=list[random.int(list.length)];

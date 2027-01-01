@@ -39,6 +39,18 @@ async function board(page){
 try{
   browser=await (process.env.BROWSER==='webkit'?webkit:chromium).launch({executablePath:process.env.CHROMIUM_PATH});
   const page=await profile();
+  assert.match(await page.locator('#format-switch').textContent(),/Edison/);
+  await page.locator('.bottom-nav [data-route=archive]').click();
+  await page.locator('#card-search').fill('Pot of Greed');
+  await page.locator('[data-limit="0"]').waitFor();
+  await page.locator('[data-card-id="55144522"] .card-inspect').click();
+  assert.ok(await page.locator('[data-action=add-card]').isDisabled());
+  await page.locator('#modal [data-action=close]').click();
+  await page.locator('#card-search').fill('Sangan');
+  await page.locator('[data-limit="1"]').waitFor();
+  await page.locator('[data-quick-add="26202165"]').click();
+  assert.ok(await page.locator('[data-quick-add="26202165"]').isDisabled());
+  await page.locator('.bottom-nav [data-route=solo]').click();
   // Exercise the built shell and preferences while fully disconnected.
   await page.setViewportSize({width:1600,height:950});
   await page.locator('#display-shortcut').click();
@@ -58,6 +70,8 @@ try{
   const available=page.locator('.duel-hand-card.actionable');
   assert.ok(await available.count());
   const hand=page.locator('.duel-hand-card');
+  assert.equal(await hand.count(),6,'Opening draw in Edison');
+  assert.equal(await page.locator('[data-duel=response-mode]').textContent(),'Auto');
   await hand.first().click();
   const panel=page.locator('#modal[open]:has(.duel-card-viewer)');
   await panel.waitFor();

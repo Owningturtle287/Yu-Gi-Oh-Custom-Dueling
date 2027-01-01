@@ -76,6 +76,7 @@ try{
   await page.route('**/assets/solo/catalog.json',route=>route.fulfill({status:404}));
   await page.route('**/db.ygoprodeck.com/api/**',route=>route.fulfill({json:route.request().url().includes('cardsets.php')?[{set_name:'Layout test set',tcg_date:'2003-01-01'}]:{data:cards}}));
   await page.route('**/images.ygoprodeck.com/**',route=>route.abort());
+  await page.addInitScript(()=>{localStorage.setItem('duel-atlas.format.v1','lab');localStorage.setItem('duel-atlas.response.v1','ask');});
   await page.addInitScript(()=>localStorage.setItem('duel-atlas.solo-config.v1',JSON.stringify({animations:false,aiSpeed:'deliberate',first:'you'})));
   // Delay the app module: orientation and scale must already fit on first paint.
   let release;const bootGate=new Promise(resolve=>release=resolve);
@@ -369,12 +370,18 @@ try{
   await page.evaluate(()=>document.documentElement.style.removeProperty('--duel-safe-bottom'));
   await page.evaluate(()=>window.layoutRig.destroy());
   // Real core chain response, followed by presentation-only geometry fixtures.
+  await page.evaluate(()=>localStorage.setItem('duel-atlas.response.v1','auto'));
   await page.evaluate(async()=>{
    const {state,navigate}=await import('/src/app.js');navigate('home');const {createNativeBackend}=await import('/src/duel/native-engine.js'),{createSoloController}=await import('/src/duel/ui.js');const catalog=state.cards,get=n=>catalog.find(c=>c.name===n),engine=createNativeBackend();
    let match=await engine.createMatch([0,1].map(()=>({name:'Chain feedback',main:Array(40).fill(get('Mystical Elf')),extra:[]})),{cards:catalog,seed:93,first:0,openingHands:[[get('Dian Keto the Cure Master'),get('Chain Strike')],[]]});
    match=engine.applyAction(match,match.actions[0].find(a=>a.type==='ACTIVATE'&&engine.findCard(match,a.uid)?.card.name==='Dian Keto the Cure Master'),0);
    const main=document.querySelector('#main'),modal=document.querySelector('#modal');const controller=createSoloController({main,modal,dbFactory:null,getCards:()=>catalog,getDecks:()=>[],getStatus:()=>'ready',showDialog:(html,classes)=>{modal.innerHTML=`<div class="dialog-body ${classes}">${html}</div>`;if(!modal.open)modal.showModal();},closeDialog:()=>modal.close(),dialogHeader:title=>`<div class="dialog-header"><h2>${title}</h2><button data-action="close">×</button></div>`,toast:message=>{throw Error(message);},onDesign(){},engine:{...engine,createMatch:async()=>match}});controller.enter();main.querySelector('[data-duel="start"]').click();window.layoutRig=controller;
   });
+  const readyCard=page.locator('.duel-hand-card[data-can-respond]');
+  await readyCard.waitFor();
+  assert.equal(await page.locator('#modal[open]').count(),0,'No response dialog by default');
+  await capture(`field-response-${width}x${height}`);
+  await page.locator('[data-duel=respond]').click();
   await page.locator('.duel-response-chain').waitFor();await visibleControls('.duel-response-body button');assert.match(await page.locator('[data-duel="response-activate"]').textContent(),/Link 2/);await capture(`chain-response-${width}x${height}`);
   await page.locator('.duel-response-body .dialog-header [data-action="close"]').click();await visibleControls('.duel-chain-rack button');await page.locator('.duel-chain-rack button').first().click();await page.locator('.duel-selection-info').waitFor();assert.match(await page.locator('.duel-selection-info h2').textContent(),/Dian Keto/);await page.locator('[data-duel="selection-back"]').click();await visibleControls('.duel-chain-body button');await page.locator('[data-duel="chain-back"]').click();await page.locator('[data-duel="respond"]').click();await page.locator('.duel-response-chain').click();await visibleControls('.duel-chain-body button');assert.equal(await page.locator('.duel-chain-list li').count(),1);await page.locator('[data-duel="chain-back"]').click();
   await page.locator('[data-duel="response-activate"]').click();await page.waitForFunction(()=>window.layoutRig.getMatch().players[1].lp===7200&&document.querySelector('.duel-arena').dataset.moving==='false');

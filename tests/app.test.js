@@ -14,6 +14,8 @@ const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 async function boot(suffix, saved, fail = false, catalog = cards) {
   const window = new Window({ url: 'https://example.com/Yu-Gi-Oh-Custom-Dueling/' });
   window.document.write(html.replace(/<script[\s\S]*?<\/script>/g, ''));
+  // These tests mock the online archive and deliberately withhold the Solo pack.
+  window.localStorage.setItem('duel-atlas.format.v1','lab');
   if (saved) window.localStorage.setItem(STORAGE_KEY, saved);
   for (const key of ['window', 'document', 'localStorage', 'location', 'history', 'navigator', 'FormData', 'ResizeObserver', 'HTMLElement', 'URL', 'Blob']) Object.defineProperty(globalThis, key, { value: window[key], writable: true, configurable: true });
   globalThis.requestAnimationFrame = window.requestAnimationFrame.bind(window);

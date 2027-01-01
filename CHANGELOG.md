@@ -1,5 +1,13 @@
 # Duel Atlas changelog
 
+## 0.8.0 · 2027-01-01
+
+- Made Edison the default across the archive, deck builder and Solo. All 3,675 historical entries are searchable. The 3,632 legal cards follow March 2010 copy limits in saved, generated and resized decks.
+- Added the opening draw, ignition priority, shared Field Spell rule and selected historical card effects. Older duels retain their original rules. Lab remains available for free building and modern play.
+- Highlighted eligible responses in the hand, on the field and in piles. Read and activate from the side panel, pass once, or change timing with Field, Auto and Ask. Desktop supports Space, right-click and R.
+- Matched resolution feedback to each chain link and removed duplicate negation cues. Required ordering, payments and targets remain explicit.
+- Historical coverage is partial. Some cards still use later text and rulings.
+
 ## 0.7.1 · 2027-01-01
 
 - Tap a card to read its effect, current stats and counters alongside the field. The panel docks on wide boards and opens opposite your selection on phones. Enlarge the art, browse visible neighbors, or return to the pile. Legal actions stay at the bottom.

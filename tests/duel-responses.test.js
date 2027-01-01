@@ -11,7 +11,7 @@ import {damageDuel,advanceBattle} from './battle-fixtures.js';
 const cards=[...new Map([...JSON.parse(await readFile(new URL('./rules-fixtures.json',import.meta.url))).data,...JSON.parse(await readFile(new URL('./mechanics-audit-fixtures.json',import.meta.url))).data].map(c=>[c.id,normalizeCard(c)])).values()],get=name=>cards.find(c=>c.name===name);
 const pack=await loadNativeRules({fetchImpl:async url=>new Response(await readFile(url)),wasmBinary:await readFile(new URL('../vendor/ocgcore/lib/ocgcore.sync.wasm',import.meta.url))});
 const waitFor=async predicate=>{const end=Date.now()+2500;while(!predicate()&&Date.now()<end)await new Promise(resolve=>setTimeout(resolve,5));assert.ok(predicate(),'Response UI ready');};
-async function rig({multiple=false,trigger=false,damage=false,required=false}={}){
+async function rig({mode='ask',multiple=false,trigger=false,damage=false,required=false}={}){
   const engine=createNativeBackend({rules:()=>pack});
   let state;
   if(required){
@@ -28,8 +28,8 @@ async function rig({multiple=false,trigger=false,damage=false,required=false}={}
   const closeDialog=()=>modal.removeAttribute('open'),showDialog=(content,kind='')=>{modal.innerHTML=`<div class="dialog-body ${kind}">${content}</div>`;modal.setAttribute('open','');};
   window.document.addEventListener('click',event=>{if(event.target.closest('[data-action="close"]'))closeDialog();});
   localStorage.setItem('duel-atlas.solo-config.v1',JSON.stringify({sides:[{},{}],animations:false,aiSpeed:'deliberate'}));
-  const controller=createSoloController({main,modal,getCards:()=>cards,getDecks:()=>[],getStatus:()=>'ready',showDialog,closeDialog,dialogHeader:title=>`<header class="dialog-header"><h2>${title}</h2><button data-action="close" aria-label="Return to field">×</button></header>`,toast:m=>errors.push(m),onDesign(){},onKeepDeck(){},engine:{...engine,createMatch:async()=>state}});
-  controller.enter();main.querySelector('[data-duel="start"]').click();await waitFor(()=>modal.querySelector('.duel-response-body'));
+  const controller=createSoloController({main,modal,defaultResponse:mode,getCards:()=>cards,getDecks:()=>[],getStatus:()=>'ready',showDialog,closeDialog,dialogHeader:title=>`<header class="dialog-header"><h2>${title}</h2><button data-action="close" aria-label="Return to field">×</button></header>`,toast:m=>errors.push(m),onDesign(){},onKeepDeck(){},engine:{...engine,createMatch:async()=>state}});
+  controller.enter();main.querySelector('[data-duel="start"]').click();await waitFor(()=>mode==='ask'?modal.querySelector('.duel-response-body'):main.querySelector('.duel-arena[data-moving=false] [data-can-respond]'));
   return {window,main,modal,controller,errors,$:selector=>window.document.querySelector(selector),get state(){return controller.getMatch();},close(){controller.destroy();window.close();}};
 }
 test('a legal response opens its card, timing and effect text automatically; Pass once asks at the next timing',async()=>{
@@ -138,4 +138,55 @@ test('identical required sources can be distinguished by their field zone',async
     assert.match(r.$('.duel-response-copy small').textContent,/Your Monster Zone 1/);r.$('[data-response-index="1"]').click();
     assert.match(r.$('.duel-response-copy small').textContent,/Your Monster Zone 2/);assert.deepEqual(r.errors,[]);
   }finally{r.close();}
+});
+test('Field lets touch players read and activate a glowing card without opening a second preview',async()=>{
+  const r=await rig({mode:'field'});
+  try{
+    assert.equal(r.modal.open,false);
+    const ready=r.main.querySelectorAll('[data-can-respond]');
+    assert.equal(ready.length,1);
+    ready[0].click();
+    assert.ok(r.$('.duel-card-viewer'));
+    assert.equal(r.$('.duel-response-body'),null);
+    assert.equal(r.state.players[0].monsters.filter(Boolean).length,0);
+    r.$('[data-field-effect]').click();
+    await waitFor(()=>r.state.players[0].monsters.filter(Boolean).length===4);
+    assert.deepEqual(r.errors,[]);
+  }finally{r.close();}
+});
+test('Desktop passes once per shortcut, mobile ignores context menus and the timing setting persists',async()=>{
+  const r=await rig({mode:'field'});
+  try{
+    const root=r.window.document.documentElement;
+    root.dataset.display='mobile';
+    const context=()=>r.main.dispatchEvent(new r.window.MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+    assert.equal(context(),true);
+    assert.equal(r.state.phase,'draw');
+    root.dataset.display='desktop';
+    assert.equal(context(),false);
+    await waitFor(()=>r.state.phase==='standby'&&r.$('.duel-arena').dataset.moving==='false');
+    r.window.document.dispatchEvent(new r.window.KeyboardEvent('keydown',{key:' ',code:'Space',bubbles:true}));
+    await waitFor(()=>r.state.phase==='main1'&&r.$('.duel-arena').dataset.moving==='false');
+    r.$('[data-duel=response-mode]').click();
+    r.$('[data-response-mode=auto]').click();
+    assert.equal(r.window.localStorage.getItem('duel-atlas.response.v1'),'auto');
+    assert.deepEqual(r.errors,[]);
+  }finally{r.close();}
+});
+test('A graveyard source is highlighted and mandatory ordering never presents a pass button',async()=>{
+  const r=await rig({mode:'field',trigger:true});
+  try{
+    const pile=r.$('[data-duel-pile-zone=grave][data-can-respond]');
+    assert.ok(pile);
+    pile.click();
+    assert.match(r.modal.textContent,/Sinister Serpent/);
+    assert.ok(r.$('[data-field-effect]'));
+  }finally{r.close();}
+  const o=await rig({mode:'field',required:true});
+  try{
+    assert.equal(o.$('[data-duel=field-pass]'),null);
+    o.$('[data-duel=respond]').click();
+    assert.equal(o.$('[data-duel=response-pass]'),null);
+    assert.equal(o.modal.querySelectorAll('[data-response-index]').length,2);
+  }finally{o.close();}
 });

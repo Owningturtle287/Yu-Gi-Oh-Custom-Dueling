@@ -1,3 +1,4 @@
+import {edisonLimit} from './edison.js';
 import {cardIndex,coveredCodes,nativeCode,withArt} from './card-identity.js';
 import {cardCopyName,isExtra,normalizeCard} from '../core.js';
 import {normalizeSoloConfig} from './config.js';
@@ -40,8 +41,10 @@ export async function previewRecovery(text,{engine,cards,makeId=()=>crypto.rando
       replay.history.length>10000||typeof replay.checkpoint!=='string'||
       !Array.isArray(replay.decks)||replay.decks.length!==2||!replay.rulesFingerprint)
       throw Error('Invalid saved duel. The current saves are unchanged.');
+    const edison=options.rulesVersion===4;
+    if(edison&&options.lp!==8000)throw Error('Edison requires 8,000 LP.');
     for(const deck of replay.decks){
-      if(!Array.isArray(deck?.main)||deck.main.length<30||deck.main.length>60||
+      if(!Array.isArray(deck?.main)||deck.main.length<(edison?40:30)||deck.main.length>60||
         !Array.isArray(deck.extra)||deck.extra.length>15||
         [...deck.main,...deck.extra].some(c=>!Number.isSafeInteger(c?.id)||typeof c.name!=='string'||typeof c.type!=='string'))
         throw Error('Invalid deck in recovery backup.');
@@ -51,7 +54,7 @@ export async function previewRecovery(text,{engine,cards,makeId=()=>crypto.rando
         const id=nativeCode(c.id),card=catalog.get(id);
         if(!card||!coveredCodes.has(id)||isExtra(card)!==(zone==='extra'))throw Error('Unknown or misplaced card in recovery backup.');
         const name=cardCopyName(card),copies=(counts.get(name)||0)+1;
-        if(copies>3)throw Error('Invalid copy count in recovery backup.');
+        if(copies>(edison?edisonLimit(card):3))throw Error('Invalid copy count in recovery backup.');
         counts.set(name,copies);
         // Restore trusted text, stats and art. Preserve the recorded native ID
         // for old matches that used a different artwork as the card code.

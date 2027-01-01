@@ -16,7 +16,7 @@ export function responseOffer(state, actions) {
   if (state.window?.priority !== 0 && !optionalTrigger) return null;
   const options = optionalTrigger ? actions.filter(a => a.yes === true) : actions.filter(a => ['ACTIVATE', 'EFFECT'].includes(a.type));
   const cards = options.map(action => {
-    const found=findCard(state,action.uid||state.choice?.trigger?.uid),official=action.effectCard;
+    const found=findCard(state,action.uid||state.choice?.trigger?.uid),official=action.effectCard||(optionalTrigger?state.choice?.source?.card:null);
     // A core source descriptor takes precedence over a stale/mismatched UID.
     const card=official&&found?.card.name!==official.name?{uid:null,controller:0,card:official,public:true}:found;
     return {action,card};
@@ -35,6 +35,12 @@ export function responseOffer(state, actions) {
 
 // Repeating Pass is safe; repeating activations could pay a new cost or choose
 // a different target. Never apply this preference to mandatory/procedural choices.
+export const RESPONSE_KEY='duel-atlas.response.v1';
+export const responseModes={
+  field:['Field','Highlight every legal response. Read a glowing card or pass once.'],
+  auto:['Auto','Pass quiet windows. Keep chains, summons, attacks, triggers and battle decisions on the field.'],
+  ask:['Ask','Open the detailed card preview for every response.']
+};
 export function createResponsePolicy() {
   let key = null, passing = false;
   const sync = state => { const next = `${state.runtimeId || state.seed}:${state.turn}`; if (key !== next) {key = next; passing = false;} };
@@ -42,11 +48,14 @@ export function createResponsePolicy() {
     isPassing(state) {sync(state); return passing;},
     passTurn(state) {sync(state); passing = true;},
     askAgain() {passing = false;},
-    action(state, actions) {
+    action(state, actions, mode='field') {
       sync(state);
       // Only the core's legal decline action is repeated. This includes optional
       // attack/chain/trigger windows, never committed costs, targets or options.
-      return passing&&!state.choice?.phaseTrigger&&!state.window?.phaseTrigger?responseOffer(state, actions)?.pass||null:null;
+      if(state.window?.forced||state.choice?.phaseTrigger||state.window?.phaseTrigger)return null;
+      const quiet=mode==='auto'&&state.window?.quiet&&!state.choice&&!state.pending&&
+        !state.chain.length&&!state.battleStep&&state.phase!=='battle';
+      return passing||quiet?responseOffer(state, actions)?.pass||null:null;
     }
   };
 }
