@@ -1,6 +1,6 @@
 {
   "name": "duel-atlas",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "A mobile-first, static Yu-Gi-Oh! archive and local deck companion.",
@@ -20,6 +20,9 @@
     "test:ai": "node scripts/bench-ai.mjs",
     "tune:ai": "node scripts/tune-ai.mjs",
     "pretest:ui": "node scripts/prepare-runtime.mjs",
+    "test:routes": "node scripts/check-deck-routes.mjs",
+    "test:offline": "node scripts/check-offline.mjs",
+    "test:drift": "node scripts/check-drift.mjs",
     "test:ui": "node scripts/check-menu-layout.mjs"
   },
   "engines": {

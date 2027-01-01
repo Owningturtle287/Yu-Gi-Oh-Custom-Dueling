@@ -25,12 +25,13 @@ async function rig(engine,state){
   controller.enter();main.querySelector('[data-duel="start"]').click();await waitFor(()=>main.querySelector('.duel-arena')?.dataset.moving==='false');
   return {window,main,modal,controller,errors,$:s=>document.querySelector(s),get state(){return controller.getMatch();},close(){controller.destroy();window.close();}};
 }
-test('the whole hand fits without scrolling as its count and enlargement change',()=>{
+test('large hands can scroll without shrinking the touch targets',()=>{
   for(const [width,height] of [[320,293],[438,293],[714,363],[808,390],[988,740]])for(const count of [0,1,5,6,10,20,40])for(const expanded of [false,true]){
     const hand=handGeometry(width,height,{count,expanded,baseSize:52,dockWidth:224});
     assert.ok(hand.left>=0);assert.ok(hand.left+hand.rackWidth<=width+.01,`${count} cards at ${width}px`);
-    assert.ok(hand.cardWidth*count+Math.max(0,count-1)*hand.values['--hand-card-gap']<=hand.rackWidth+.01);
-    assert.ok(hand.cardHeight<=height*.48);if(expanded)assert.equal(hand.bottom,52);
+    if(count)assert.ok(hand.cardWidth>=44);
+    assert.equal(hand.scroll,hand.cardWidth*count+Math.max(0,count-1)*hand.values['--hand-card-gap']>hand.rackWidth+.01);
+    assert.ok(hand.cardHeight<=height*.48);if(expanded)assert.ok(hand.bottom>=52);
     const normal=handGeometry(width,height,{count,baseSize:52,dockWidth:224});
     assert.equal(hand.toggleLeft,normal.toggleLeft);assert.equal(hand.toggleBottom,normal.toggleBottom);
   }

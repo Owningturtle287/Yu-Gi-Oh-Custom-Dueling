@@ -1,3 +1,5 @@
+import {openDuelStore} from './duel-store.js';
+import {compass,zoneMark} from './arena-art.js';
 import {radioGroup,permissionGroup,choicePanels,choices,mountChoices,radioValue} from '../menu-controls.js';
 import {publicationHTML,cardFactsHTML,battleStatsHTML} from '../card-details.js';
 import { defaultSide, poolFor, eligibleSets, generateDeck, validateDuelDeck, expandDeck, loadSets, setLabel, deckSize, prepareAIDeck } from './decks.js';
@@ -18,9 +20,9 @@ import { icon } from '../icons.js';
 import { declarationIcon, declarationLabel } from './declaration-icons.js';
 import { applyArenaGeometry, handGeometry } from './arena-layout.js';
 import {landscapeSize,isRotated} from './viewport.js';
-import {readDuelSaves,inspectDuelSaves,saveDuel,deleteDuelSave} from './saves.js';
+import {inspectDuelSaves,saveDuel,deleteDuelSave} from './saves.js';
 import {normalizeSoloConfig,SOLO_CONFIG_KEY} from './config.js';
-import {readRecoveries,writeRecovery,removeRecovery,exportDuelRecovery} from './recovery.js';
+import {readRecoveries,writeRecovery,removeRecovery,exportDuelRecovery,previewRecovery} from './recovery.js';
 import {phaseEffectText,activationText,activationLabel,activationUnchanged} from './native-prompts.js';
 import {freshSeed,deriveSeed} from './random.js';
 import { choiceIntent, choiceVisuals } from './choice-view.js';
@@ -40,13 +42,14 @@ const cardBack=()=>`<img class="card-back-image" src="${CARD_BACK}" alt="" decod
 const labelFor=action=>['ACTIVATE','EFFECT'].includes(action.type)&&action.effectText?activationLabel(action):action.label||({SUMMON:action.set?'Set in Defense':'Normal Summon',FLIP:'Flip Summon',POSITION:'Change position',SET:'Set Spell / Trap',ACTIVATE:'Activate card',EFFECT:'Use effect',ATTACK:'Attack',CHOOSE:'Choose target',DISCARD:'Discard'}[action.type]||action.type);
 const image=card=>{
   const {preview}=cardArtURLs(card);
-  return preview?`<img src="${escape(preview)}" alt="" loading="eager" decoding="async">`:'<span class="duel-no-image" aria-hidden="true">◇</span>';
+  return preview?`<img src="${escape(preview)}" data-fallback-name="${escape(card.name)}" data-kind="${isMonster(card)?'monster':card.type==='Spell Card'?'spell':'trap'}" alt="" loading="eager" decoding="async">`:'<span class="duel-no-image" aria-hidden="true">◇</span>';
 };
 
-export function createSoloController({main,modal,getCards,getDecks,getStatus,showDialog,dialogHeader,closeDialog,toast,onDesign,onExit=()=>{},engine=nativeEngine}) {
+export function createSoloController({main,modal,dbFactory,getSnapshot=()=>null,getCards,getDecks,getStatus,showDialog,dialogHeader,closeDialog,toast,onDesign,onExit=()=>{},engine=nativeEngine}) {
   const {createMatch,legalActions,applyAction,findCard,stats}=engine;
   const chooseAIAction=engine.chooseAIAction||legacyAI;
   const aiClient=createAIClient({choose:chooseAIAction});
+  if(dbFactory===undefined)try{dbFactory=globalThis.indexedDB;}catch{dbFactory=null;}
   let learningStorage;try{learningStorage=globalThis.localStorage;}catch{/* Session-only learning. */}
   const learner=createLearningSession({storage:learningStorage});
   let thinking=0,launchSequence=0,decisionFailures=0,playError=null,disposed=false;
@@ -66,14 +69,69 @@ export function createSoloController({main,modal,getCards,getDecks,getStatus,sho
   let recoveryId=null,recoveryTimer=null,recoveryWarning=false;
   const recoveryWindow=main.ownerDocument.defaultView;
   const clearRecoveryTimer=()=>{if(recoveryTimer!==null)recoveryWindow.clearTimeout(recoveryTimer);recoveryTimer=null;};
-  const discardRecovery=()=>{clearRecoveryTimer();try{removeRecovery(learningStorage,recoveryId);}catch{}recoveryId=null;};
-  function recoveryEntry(id){return {id,manualId:saveId,name:match.players.map(p=>p.name).join(' vs '),savedAt:Date.now(),turn:match.turn,lp:match.players.map(p=>p.lp),replay:engine.exportMatch(match),decks:match.deckBackups,config,learning:config.learning?learner.snapshot():null};}
-  function persistRecovery(){
+  const discardRecovery=()=>{clearRecoveryTimer();try{removeCheckpoint(recoveryId);}catch{}recoveryId=null;};
+  function recoveryEntry(id){return {id,manualId:saveId,manualTime:saveTime,name:match.players.map(p=>p.name).join(' vs '),savedAt:Date.now(),turn:match.turn,lp:match.players.map(p=>p.lp),replay:engine.exportMatch(match),config:structuredClone(config),learning:config.learning?learner.snapshot():null};}
+  function persistRecovery(replaces=null){
     clearRecoveryTimer();if(!match||!engine.exportMatch||match.version!==2)return false;
     if(match.winner!==null){discardRecovery();return true;}
-    try{recoveryId??=globalThis.crypto.randomUUID();writeRecovery(learningStorage,recoveryEntry(recoveryId));recoveryWarning=false;return true;}catch{if(!recoveryWarning){recoveryWarning=true;toast('Automatic duel recovery is unavailable. Keep this tab open or use Save & exit before leaving.',true);}return false;}
+    try{
+      recoveryId??=crypto.randomUUID();
+      const entry=recoveryEntry(recoveryId);
+      if(store)store.checkpoint(entry,replaces).then(()=>{lastCheckpoint=entry.savedAt;recoveryWarning=false;},recoveryFailed);
+      else {
+        writeRecovery(learningStorage,entry);
+        if(replaces)removeRecovery(learningStorage,replaces);
+        lastCheckpoint=entry.savedAt;recoveryWarning=false;
+      }
+      return true;
+    }catch{recoveryFailed();return false;}
   }
-  function queueRecovery(){clearRecoveryTimer();if(match?.winner!==null){discardRecovery();return;}recoveryTimer=recoveryWindow.setTimeout(persistRecovery,150);}
+  function queueRecovery(){clearRecoveryTimer();if(match?.winner!==null){discardRecovery();return;}recoveryTimer=recoveryWindow.setTimeout(()=>persistRecovery(),80);}
+  let store=null,saveTime,lastCheckpoint=0,storagePending=!!dbFactory;
+  const savedList=()=>store?.saved||inspectDuelSaves(learningStorage);
+  const interrupted=()=>store?.interrupted||readRecoveries(learningStorage);
+  if(storagePending)openDuelStore(learningStorage,dbFactory).then(value=>{
+    if(disposed){value.close();return;}
+    store=value;
+  }).catch(()=>toast('Duel database unavailable. Using local storage for this session.',true)).finally(()=>{
+    storagePending=false;
+    if(active&&!match){if(interrupted().entries.length)tab=3;render();}
+  });
+  function recoveryFailed(){
+    if(!recoveryWarning)toast('Automatic recovery failed. Keep this tab open and use Save & exit before leaving.',true);
+    recoveryWarning=true;
+  }
+  function removeCheckpoint(id){
+    if(!id)return;
+    if(store)store.discard(id).catch(recoveryFailed);
+    else removeRecovery(learningStorage,id);
+  }
+  function refreshSaves(){
+    if(!store)return;
+    store.refresh().then(()=>{if(active&&!match&&tab===3)render();}).catch(recoveryFailed);
+  }
+  async function deleteEntry(id,recovery){
+    try{
+      if(store)await store.delete(id,recovery);
+      else if(recovery)removeRecovery(learningStorage,id);
+      else deleteDuelSave(learningStorage,id);
+      render();
+    }catch(error){toast(error.message,true);refreshSaves();}
+  }
+  async function importBackup(file){
+    if(!file||!store||match)return;
+    try{
+      if(file.size>16000000)throw Error('Recovery backup exceeds 16 MB.');
+      const entries=await previewRecovery(await file.text(),{engine,cards:getCards()});
+      if(!active||match||tab!==3)return;
+      showDialog(`${header('Restore duels')}<p>Replay verified. Each duel will be imported as a separate copy.</p><div class="duel-choice-list">${entries.map(({entry})=>`<p>${escape(entry.name)} · Turn ${entry.turn} · ${entry.lp.join(' / ')} LP</p>`).join('')}</div><div class="dialog-actions"><button data-action="close">Cancel</button><button class="primary" id="restore-backup">Import ${entries.length}</button></div>`,'duel-list-body');
+      modal.querySelector('#restore-backup').onclick=async event=>{
+        const button=event.currentTarget;button.disabled=true;
+        try{await store.import(entries);closeDialog();render();toast('Duel backup restored.');}
+        catch(error){button.disabled=false;toast(error.message,true);}
+      };
+    }catch(error){toast('Backup not imported. '+error.message,true);}
+  }
   let observedTable=null;
   const tableObserver=typeof window.ResizeObserver==='function'?new window.ResizeObserver(()=>{fitArena();attackArrows.refresh();}):null;
   function fitArena(){
@@ -84,7 +142,11 @@ export function createSoloController({main,modal,getCards,getDecks,getStatus,sho
     const layout=applyArenaGeometry(table,width,height,{bottomInset});table.dataset.fitSize=`${width}:${height}:${bottomInset}`;
     const hand=handGeometry(layout.fieldWidth,height,{count:match.players[0].hand.length,expanded:handExpanded,baseSize:layout.values['--hand-card-size'],bottomInset,dockWidth:table.querySelector('.duel-action-area')?.clientWidth}),rack=table.querySelector('.duel-hand-rack');
     for(const [name,value] of Object.entries(hand.values))area?.style.setProperty(name,`${Math.round(value*100)/100}px`);
-    if(rack)rack.dataset.compactHand=String(hand.cardWidth<32);
+    if(rack){
+      rack.dataset.compactHand=String(hand.cardWidth<48);
+      rack.dataset.scroll=String(hand.scroll);
+      rack.setAttribute('aria-label',hand.scroll?'Scroll to see the rest of your hand':'Your hand');
+    }
   }
   const cancelMotion=()=>{motion.cancel();intro.cancel();effects.cancel();feedback.cancel();battle.cancel();};
   const resize=()=>{
@@ -111,8 +173,9 @@ export function createSoloController({main,modal,getCards,getDecks,getStatus,sho
   const selectedDeck=side=>getDecks().find(deck=>deck.id===config.sides[side].deckId);
   const candidateSets=side=>eligibleSets(getCards(),sets,config.sides[side]);
   const header=title=>dialogHeader(escape(title));
-  function render(){if(!active)return;document.querySelector('meta[name=theme-color]')?.setAttribute('content',match?'#e5eeeb':'#172621');document.documentElement.classList.toggle('duel-playing',!!match);document.documentElement.dataset.duelRotated=String(!!match&&window.innerHeight>window.innerWidth);if(match)renderArena();else renderSetup();}
+  function render(){if(!active)return;document.querySelector('meta[name=theme-color]')?.setAttribute('content',match?'#0a1822':'#172621');document.documentElement.classList.toggle('duel-playing',!!match);document.documentElement.dataset.duelRotated=String(!!match&&window.innerHeight>window.innerWidth);if(match)renderArena();else renderSetup();}
   async function requestSets(force=false){
+    if(getSnapshot()&&!force){sets=getSnapshot().sets;setsStatus='offline';render();return;}
     if(setsStatus==='loading')return;
     setsStatus='loading';render();
     try{const result=await loadSets({force});sets=result.sets;setsStatus=result.offline?'offline':'ready';}
@@ -120,36 +183,41 @@ export function createSoloController({main,modal,getCards,getDecks,getStatus,sho
     render();
   }
   function renderSetup(){
-    const savedStatus=inspectDuelSaves(learningStorage),recoveries=readRecoveries(learningStorage);
-    const cards=getCards(),ready=getStatus()==='ready',side=config.sides[tab],saved=tab<2?selectedDeck(tab):null,pool=tab<2?poolFor(cards,side):[];
+    if(getSnapshot()&&setsStatus!=='ready'){sets=getSnapshot().sets;setsStatus='offline';}
+    const savedStatus=savedList(),recoveries=interrupted();
+    const cards=getCards(),ready=!storagePending&&getStatus()==='ready',side=config.sides[tab],saved=tab<2?selectedDeck(tab):null,pool=tab<2?poolFor(cards,side):[];
     const deckSummary=index=>{const settings=config.sides[index],deck=selectedDeck(index);return settings.source==='saved'?(deck?.name||'Choose a deck'):settings.source==='set'?(settings.set||'Random set'):'Random cards';};
     const selectedSet=tab<2?sets.find(set=>set.name===side.set):null;
     const deckFields=tab<2?`<div class="solo-panel-title"><span class="solo-sigil" aria-hidden="true">${icon(tab===0?'deck':'solo')}</span><div><small>${tab===0?'PLAYER 01':'YOUR OPPONENT'}</small><h2>${tab===0?'Your deck':'AI deck'}</h2></div><span class="solo-pool-count">${ready?pool.length.toLocaleString():'…'}<small>cards</small></span></div>
       <div class="solo-deck-fields"><label>Deck source<select id="solo-source">${[['cards','Random cards'],['set','Random set'],['saved','Saved / custom deck']].map(([v,l])=>option(v,l,side.source)).join('')}</select></label>
-      ${tab===1?`<label title="Small sets and custom decks are filled with random eligible cards; larger custom decks are sampled without editing the saved deck.">AI Main Deck size<select id="solo-size">${Array.from({length:31},(_,i)=>i+30).map(n=>option(n,n+' cards',side.size)).join('')}</select></label>`:''}
+      ${side.source!=='saved'?`<label>Deck style<select id="solo-mode">${option('balanced','Balanced random',side.mode)}${option('random','True random',side.mode)}</select></label>`:tab===1?`<label>Composition<select id="solo-resize">${option('exact','Use exact saved deck',side.resize?'resize':'exact')}${option('resize','Resize a copy',side.resize?'resize':'exact')}</select></label>`:''}
+      ${tab===1?`<label>AI Main Deck size<select id="solo-size" ${side.source==='saved'&&!side.resize?'disabled':''}>${Array.from({length:31},(_,i)=>i+30).map(n=>option(n,n+' cards',side.size)).join('')}</select></label>`:''}
       ${side.source==='saved'?`<div class="solo-saved-row"><label>Saved deck<select id="solo-deck">${option('','Choose a deck',side.deckId)}${getDecks().map(deck=>option(deck.id,deck.name,side.deckId)).join('')}</select></label><button data-duel="design">${icon('deck')}<span>${saved?'Edit':'Design'}</span></button></div>`:side.source==='set'?`<label><span class="solo-set-label">Released set${selectedSet?`<small class="solo-set-year">${escape(selectedSet.date.slice(0,4))}</small>`:''}</span><select id="solo-set">${option('','Random eligible set',side.set)}${candidateSets(tab).map(set=>`<option value="${escape(set.name)}" ${set.name===side.set?'selected':''} ${set.problem?'disabled':''}>${escape(setLabel(set))} · ${set.remaining.length} cards${set.problem?' · too few':''}</option>`).join('')}</select></label>`:tab===1?'':'<div class="solo-format"><b>40</b><span>cards per deck<small>Up to 3 copies each</small></span></div>'}
       <button class="solo-filter-summary" data-duel="filters" aria-haspopup="dialog">${icon('filter')}<span><strong>Card eligibility</strong><small>${escape([side.cutoff.slice(0,4)+' & earlier',side.race||'All types',side.attribute,side.subtype,side.mechanic,side.spellTrapType,!side.spells?'No spells':'',!side.traps?'No traps':''].filter(Boolean).join(' · '))}</small></span><span aria-hidden="true">↗</span></button>
-      ${side.source==='set'?`<div class="solo-set-status" role="status">${setsStatus==='loading'?'Loading sets…':setsStatus==='error'?'Set data unavailable':`${candidateSets(tab).filter(s=>!s.problem).length} eligible sets`}${setsStatus==='error'?'<button data-duel="sets-retry">Retry</button>':''}</div>`:''}</div>`:'';
+      ${side.source==='set'?`<div class="solo-set-status" role="status">${setsStatus==='loading'?'Loading sets…':setsStatus==='error'?'Set data unavailable':`${candidateSets(tab).filter(s=>!s.problem).length} eligible sets`}${setsStatus==='error'?'<button data-duel="sets-retry">Retry</button>':''}</div>`:''}</div><div class="atlas-deck-info" aria-label="Eligible cards by type">${[['Monsters',pool.filter(isMonster).length],['Spells',pool.filter(c=>c.type==='Spell Card').length],['Traps',pool.filter(c=>c.type==='Trap Card').length]].map(([label,n])=>`<span><b>${n.toLocaleString()}</b>${label}</span>`).join('')}</div>`:'';
     main.innerHTML=`<section class="screen solo-setup" aria-label="Solo Duel setup">
       <div class="duel-heading"><div><div class="eyebrow">THE ARENA</div><h1>Solo Duel</h1></div><button class="duel-era" data-duel="coverage" aria-haspopup="dialog">${ERA_YEAR} LAB <span>Rules & cards ↗</span></button></div>
       <div class="solo-tabs" role="tablist" aria-label="Duel setup">${[['Your deck','deck'],['AI deck','solo'],['Match','filter'],['Saved duels','save']].map(([name,glyph],index)=>`<button id="solo-tab-${index}" role="tab" aria-controls="solo-panel" aria-selected="${tab===index}" data-duel-tab="${index}">${icon(glyph)}<span>${name}</span></button>`).join('')}</div>
       <div class="solo-panel" id="solo-panel" role="tabpanel" aria-labelledby="solo-tab-${tab}" tabindex="0">
-      ${tab===3?`<div class="solo-panel-title"><span class="solo-sigil" aria-hidden="true">${icon('save')}</span><div><small>PICK UP WHERE YOU LEFT OFF</small><h2>Saved duels</h2></div></div><div class="duel-saved-list">${savedStatus.error||recoveries.error?`<p class="inline-error">${escape(savedStatus.error||recoveries.error)}</p>`:''}${savedStatus.rejected.length||recoveries.rejected?'<p class="inline-error">Damaged entries were preserved. Export a recovery backup before clearing storage.</p>':''}${recoveries.entries.map(save=>`<article><div><strong>Interrupted · ${escape(save.name)}</strong><small>Turn ${save.turn} · ${(Array.isArray(save.lp)?save.lp:[]).join(' / ')} LP</small></div><button class="primary" data-resume-recovery="${escape(save.id)}" ${ready?'':'disabled'}>Resume</button><button data-delete-recovery="${escape(save.id)}" aria-label="Discard interrupted duel">×</button></article>`).join('')}<button data-duel="export-duel-recovery">Export recovery backup</button>${savedStatus.saves.map(save=>`<article><div><strong>${escape(save.name)}</strong><small>Turn ${save.turn} · ${(Array.isArray(save.lp)?save.lp:[]).join(' / ')} LP</small></div><button class="primary" data-resume-duel="${escape(save.id)}" ${ready?'':'disabled'}>Resume</button><button data-delete-duel="${escape(save.id)}" aria-label="Delete saved duel">×</button></article>`).join('')||`<div class="solo-empty">${icon('save')}<strong>Your next move, saved.</strong><p>Save a duel from the arena menu to resume it here.</p></div>`}</div>`:tab<2?deckFields:
-      `<div class="solo-panel-title"><span class="solo-sigil" aria-hidden="true">${icon('solo')}</span><div><small>YOUR DUEL, YOUR PACE</small><h2>Match settings</h2></div><button class="solo-ai-badge" data-duel="learning" title="AI learning on this device"><span class="solo-ai-name">Strategic </span>AI · ${config.learning?'Learning':'Fixed'}</button></div><div class="solo-match-fields"><label>AI decision speed<select id="solo-ai-speed">${Object.entries(AI_SPEEDS).map(([key,speed])=>option(key,speed.label,config.aiSpeed)).join('')}</select></label><label>Goes first<select id="solo-first">${[['coin','Coin toss'],['you','You'],['ai','AI']].map(([v,l])=>option(v,l,config.first)).join('')}</select></label><label>Life Points<select id="solo-lp">${[8000,4000].map(n=>option(n,n.toLocaleString(),config.lp)).join('')}</select></label><label class="solo-checkbox"><input id="solo-animations" type="checkbox" ${config.animations?'checked':''}> Duel animations</label></div>`}
+      ${tab===3?`<div class="solo-panel-title"><span class="solo-sigil" aria-hidden="true">${icon('save')}</span><div><small>PICK UP WHERE YOU LEFT OFF</small><h2>Saved duels</h2></div></div><div class="duel-saved-list">${savedStatus.error||recoveries.error?`<p class="inline-error">${escape(savedStatus.error||recoveries.error)}</p>`:''}${savedStatus.rejected.length||recoveries.rejected?'<p class="inline-error">Damaged entries were preserved. Export a recovery backup before clearing storage.</p>':''}${recoveries.entries.map(save=>`<article><div><strong>Interrupted · ${escape(save.name)}</strong><small>Turn ${save.turn} · ${(Array.isArray(save.lp)?save.lp:[]).join(' / ')} LP</small></div><button class="primary" data-resume-recovery="${escape(save.id)}" ${ready?'':'disabled'}>Resume</button><button data-delete-recovery="${escape(save.id)}" aria-label="Discard interrupted duel">×</button></article>`).join('')}<div class="duel-backups"><button data-duel="export-duel-recovery">Export recovery backup</button><button data-duel="import-duel-recovery" ${store&&ready?'':'disabled'} title="Requires the duel database and Solo catalog">Import backup</button><input hidden id="duel-backup" type="file" accept=".json,application/json"></div>${savedStatus.saves.map(save=>`<article><div><strong>${escape(save.name)}</strong><small>Turn ${save.turn} · ${(Array.isArray(save.lp)?save.lp:[]).join(' / ')} LP</small></div><button class="primary" data-resume-duel="${escape(save.id)}" ${ready?'':'disabled'}>Resume</button><button data-delete-duel="${escape(save.id)}" aria-label="Delete saved duel">×</button></article>`).join('')||`<div class="solo-empty">${icon('save')}<strong>Your next move, saved.</strong><p>Save a duel from the arena menu to resume it here.</p></div>`}</div>`:tab<2?deckFields:
+      `<div class="solo-panel-title"><span class="solo-sigil" aria-hidden="true">${icon('solo')}</span><div><small>YOUR DUEL, YOUR PACE</small><h2>Match settings</h2></div><button class="solo-ai-badge" data-duel="learning" title="AI learning on this device"><span class="solo-ai-name">Strategic </span>AI · ${config.learning?'Learning':'Fixed'}</button></div><div class="solo-match-fields"><label>AI difficulty<select id="solo-difficulty">${[['casual','Casual'],['standard','Standard'],['strategic','Strategic']].map(([key,name])=>option(key,name,config.difficulty)).join('')}</select></label><label>AI decision speed<select id="solo-ai-speed">${Object.entries(AI_SPEEDS).map(([key,speed])=>option(key,speed.label,config.aiSpeed)).join('')}</select></label><label>Goes first<select id="solo-first">${[['coin','Coin toss'],['you','You'],['ai','AI']].map(([v,l])=>option(v,l,config.first)).join('')}</select></label><label>Life Points<select id="solo-lp">${[8000,4000].map(n=>option(n,n.toLocaleString(),config.lp)).join('')}</select></label><label class="solo-checkbox"><input id="solo-animations" type="checkbox" ${config.animations?'checked':''}> Duel animations</label></div>`}
       </div>
-      <aside class="solo-launch"><div class="solo-versus"><div><small>YOU</small><strong>${escape(deckSummary(0))}</strong></div><span aria-hidden="true">VS</span><div><small>AI</small><strong>${escape(deckSummary(1))}</strong></div></div><p role="status">${ready?`Supported ${ERA_YEAR} TCG cards · no banlist`:getStatus()==='error'?'Open Archive to retry loading cards.':'Preparing card data…'}</p><button class="primary" data-duel="start" ${!ready?'disabled':''}>Start duel <span aria-hidden="true">→</span></button></aside>
+      <aside class="solo-launch"><div class="atlas-emblem" aria-hidden="true">${compass}</div><div class="solo-versus"><div><small>YOU</small><strong>${escape(deckSummary(0))}</strong></div><span aria-hidden="true">VS</span><div><small>AI</small><strong>${escape(deckSummary(1))}</strong></div></div><p role="status">${ready?`Supported ${ERA_YEAR} TCG cards · modern rules · no banlist`:getStatus()==='error'?'Open Archive to retry loading cards.':'Preparing card data…'}</p><button class="primary" data-duel="start" ${!ready?'disabled':''}>Start duel <span aria-hidden="true">→</span></button></aside>
     </section>`;
+    main.querySelector('#duel-backup')?.addEventListener('change',event=>{const file=event.target.files[0];event.target.value='';importBackup(file);});
     const tabs=[...main.querySelectorAll('[data-duel-tab]')];
     tabs.forEach((button,index)=>{button.tabIndex=index===tab?0:-1;button.onkeydown=event=>{const next=event.key==='ArrowDown'||event.key==='ArrowRight'?(index+1)%4:event.key==='ArrowUp'||event.key==='ArrowLeft'?(index+3)%4:event.key==='Home'?0:event.key==='End'?3:null;if(next===null)return;event.preventDefault();main.querySelector(`[data-duel-tab="${next}"]`).click();main.querySelector(`[data-duel-tab="${next}"]`).focus();};});
     // Assign values explicitly as well as option attributes, including after a
     // saved deck is created while this screen is unmounted.
     if(tab<2)for(const [id,value] of [['solo-source',side.source],['solo-deck',side.deckId],['solo-set',side.set]]){const select=main.querySelector('#'+id);if(select)select.value=value;}
-    else if(tab===2)for(const [id,value] of [['solo-ai-speed',config.aiSpeed],['solo-first',config.first],['solo-lp',String(config.lp)]])main.querySelector('#'+id).value=value;
+    else if(tab===2)for(const [id,value] of [['solo-difficulty',config.difficulty],['solo-ai-speed',config.aiSpeed],['solo-first',config.first],['solo-lp',String(config.lp)]])main.querySelector('#'+id).value=value;
     main.querySelector('#solo-source')?.addEventListener('change',event=>{side.source=event.target.value;persist();if(side.source==='set'&&setsStatus==='idle')requestSets();else render();});
     main.querySelector('#solo-deck')?.addEventListener('change',event=>{side.deckId=event.target.value;persist();render();});
+    main.querySelector('#solo-mode')?.addEventListener('change',event=>{side.mode=event.target.value;persist();render();});
+    main.querySelector('#solo-resize')?.addEventListener('change',event=>{side.resize=event.target.value==='resize';persist();render();});
     main.querySelector('#solo-size')?.addEventListener('change',event=>{side.size=deckSize(event.target.value);persist();render();});
     main.querySelector('#solo-set')?.addEventListener('change',event=>{side.set=event.target.value;persist();render();});
-    for(const [id,key] of [['solo-ai-speed','aiSpeed'],['solo-first','first'],['solo-lp','lp'],['solo-animations','animations']])main.querySelector('#'+id)?.addEventListener('change',event=>{config[key]=key==='lp'?Number(event.target.value):key==='animations'?event.target.checked:event.target.value;persist();});
+    for(const [id,key] of [['solo-difficulty','difficulty'],['solo-ai-speed','aiSpeed'],['solo-first','first'],['solo-lp','lp'],['solo-animations','animations']])main.querySelector('#'+id)?.addEventListener('change',event=>{config[key]=key==='lp'?Number(event.target.value):key==='animations'?event.target.checked:event.target.value;persist();});
   }
   function filters(){
     const side=config.sides[tab];
@@ -175,42 +243,58 @@ export function createSoloController({main,modal,getCards,getDecks,getStatus,sho
   function coverage(list=false){
     const era=getCards().filter(c=>c.tcgDate&&c.tcgDate<=ERA_END),supported=era.filter(c=>support(c).ok);
     if(!list){
-      showDialog(`${header(`${ERA_YEAR} engine · test scope`)}<p><strong>${supported.length} of ${era.length} dated cards supported.</strong> The offline EDOPro rules core handles Ritual, Fusion and Synchro Summons, Tribute procedures, Spirit / Union / Toon effects, counters, chains, costs, targeting and special victory conditions. Collector-only prize cards and deck-list placeholders are excluded; Tokens are created by effects.</p><p>Uses current card text, modern core turn rules, and a three-copy limit without a banlist. Core timing handles simultaneous triggers, damage-step chains, and attack replays. This is a functionality-testing release; report any prompt or AI issue.</p><p>Set pools use API memberships and first TCG dates; eligible older reprints may be grouped with an original set. Multiplayer is still planned.</p><button class="primary" data-duel="support-list">Browse card support</button><button data-action="close">Done</button>`,'duel-scope-body');
+      showDialog(`${header(`${ERA_YEAR} engine · test scope`)}<p><strong>${supported.length} of ${era.length} dated cards supported.</strong> ${getSnapshot()?'Offline catalog · '+escape(getSnapshot().date)+'. ':''}${era.filter(c=>c.releaseNote).map(c=>escape(c.name+' — '+c.releaseNote)).slice(0,6).join(' ')} The offline EDOPro rules core handles Ritual, Fusion and Synchro Summons, Tribute procedures, Spirit / Union / Toon effects, counters, chains, costs, targeting and special victory conditions. Collector-only prize cards and deck-list placeholders are excluded; Tokens are created by effects.</p><p>Uses current card text, modern core turn rules, and a three-copy limit without a banlist. Core timing handles simultaneous triggers, damage-step chains, and attack replays. This is a functionality-testing release; report any prompt or AI issue.</p><p>Set pools use API memberships and first TCG dates; eligible older reprints may be grouped with an original set. Multiplayer is still planned.</p><button class="primary" data-duel="support-list">Browse card support</button><button data-action="close">Done</button>`,'duel-scope-body');
       return;
     }
     showDialog(`${header(`Card support · ${ERA_YEAR} & earlier`)}<label>Find support status<input id="support-search" type="search" placeholder="Card name…" autocomplete="off"></label><div class="duel-choice-list" id="support-list" aria-label="Card support results"></div><button data-duel="coverage">Back to rules</button>`,'duel-list-body');
-    const update=()=>{const query=modal.querySelector('#support-search').value.toLowerCase();modal.querySelector('#support-list').innerHTML=era.filter(c=>c.name.toLowerCase().includes(query)).sort((a,b)=>a.name.localeCompare(b.name)).map(card=>`<div class="support-row"><strong>${escape(card.name)}</strong><small class="${support(card).ok?'supported':'unsupported'}">${support(card).ok?'Playable':escape(support(card).reason)}</small></div>`).join('');};
+    const update=()=>{const query=modal.querySelector('#support-search').value.toLowerCase();modal.querySelector('#support-list').innerHTML=era.filter(c=>c.name.toLowerCase().includes(query)).sort((a,b)=>a.name.localeCompare(b.name)).map(card=>`<div class="support-row"><strong>${escape(card.name)}</strong><small class="${support(card).ok?'supported':'unsupported'}">${support(card).ok?escape(card.releaseNote||'Playable'):escape(support(card).reason)}</small></div>`).join('');};
     modal.querySelector('#support-search').oninput=update;update();
   }
-  async function start(){
+  async function start(reviewed=null){
     if(moving||match||starting)return;
     const launchToken=++launchSequence;starting=true; const launch=main.querySelector('[data-duel="start"]');if(launch){launch.disabled=true;launch.textContent='Preparing duel…';}
     try{
-      const seed=freshSeed();
-      const decks=config.sides.map((settings,side)=>settings.source==='saved'?(side===1?prepareAIDeck(selectedDeck(side),getCards(),settings,deriveSeed(seed,'custom-ai')):selectedDeck(side)):generateDeck(getCards(),settings,sets,deriveSeed(seed,'generate-'+side)));
+      const seed=reviewed?.seed??freshSeed();
+      const decks=reviewed?.decks??config.sides.map((settings,side)=>settings.source==='saved'?(side===1?prepareAIDeck(selectedDeck(side),getCards(),settings,deriveSeed(seed,'custom-ai')):selectedDeck(side)):generateDeck(getCards(),settings,sets,deriveSeed(seed,'generate-'+side)));
       const issues=decks.flatMap((deck,side)=>validateDuelDeck(deck,getCards(),config.sides[side],{min:side===1?30:40,max:60}).map(message=>`${side===0?'Your deck':'AI deck'}: ${message}`));
       if(issues.length){showDialog(`${header('Decks need a quick review')}<div class="duel-choice-list" aria-label="Deck issues">${issues.map(issue=>`<p class="support-row">${escape(issue)}</p>`).join('')}</div><button data-action="close">Back to setup</button>`,'duel-list-body');return;}
+      const ai=config.sides[1],resize=ai.source==='saved'&&ai.resize;
+      if(!reviewed&&(resize||ai.source==='set'&&ai.supplement)){
+        const previous=resize?selectedDeck(1).sections.main:[];
+        const next=decks[1].sections.main;
+        const changes=[...new Set([...next,...previous].map(e=>e.card.id))].map(id=>{
+          const before=previous.find(e=>e.card.id===id),after=next.find(e=>e.card.id===id);
+          const delta=(after?.quantity||0)-(before?.quantity||0);
+          return delta?`<p>${delta>0?'+':''}${delta} · ${escape((after||before).card.name)}</p>`:'';
+        }).join('');
+        showDialog(`${header(resize?'Review AI deck changes':'AI deck · '+decks[1].name)}<p>${ai.size} cards · ${resize?'Your saved deck stays unchanged.':'Includes eligible supplements from outside this set.'}</p><div class="duel-choice-list">${changes||'No changes.'}</div><div class="dialog-actions"><button data-action="close">Back</button><button class="primary" id="accept-recipe">Start duel</button></div>`,'duel-list-body');
+        modal.querySelector('#accept-recipe').onclick=()=>{closeDialog();start({seed,decks});};
+        return;
+      }
       const first=config.first==='you'?0:config.first==='ai'?1:deriveSeed(seed,'first-player')%2;
       const next=await createMatch(decks.map(deck=>({...expandDeck(deck,getCards()),name:deck.name})),{seed,first,lp:config.lp,cards:getCards(),eligibility:config.sides});
       if(!active||launchToken!==launchSequence){engine.destroyMatch?.(next);return;}
-      saveId=null;playError=null;decisionFailures=0;recoveryId=globalThis.crypto.randomUUID();handExpanded=false;resultShown=false;next.deckBackups=decks;introPending={coin:config.first==='coin',first,lp:config.lp};
+      saveId=null;saveTime=undefined;lastCheckpoint=0;playError=null;decisionFailures=0;recoveryId=globalThis.crypto.randomUUID();handExpanded=false;resultShown=false;next.deckBackups=decks;introPending={coin:config.first==='coin',first,lp:config.lp};
       const entry={id:++next.serial,turn:next.turn||1,phase:next.phase,side:first,kind:'phase',uids:[],message:(config.first==='coin'?`Opening coin toss: ${first===0?'Heads':'Tails'}. `:'')+(first===0?'You go first.':'AI goes first.')};next.log.push(entry);next.lastEvent=entry;
       if(config.learning&&next.version===2)learner.begin(next);else learner.discard();
       await present(null,next);
     }catch(error){if(active&&launchToken===launchSequence)toast(error.message,true);}
     finally{if(launchToken===launchSequence){starting=false;if(!match)render();}}
   }
-  function saveCurrent(){
+  async function saveCurrent(){
     if(!match||match.winner!==null)return false;
     try{
       if(!engine.exportMatch)throw new Error('Saving is unavailable for this rules runtime.');
       const id=saveId||globalThis.crypto?.randomUUID?.()||`duel-${Date.now()}`;
-      saveDuel(learningStorage,{id,name:match.players.map(p=>p.name).join(' vs '),savedAt:Date.now(),turn:match.turn,lp:match.players.map(p=>p.lp),replay:engine.exportMatch(match),decks:match.deckBackups,config,learning:config.learning?learner.snapshot():null});saveId=id;toast('Duel saved on this device.');return true;
+      const entry=recoveryEntry(id);
+      if(store)await store.save(entry,saveTime);
+      else saveDuel(learningStorage,entry);
+      saveId=id;saveTime=entry.savedAt;toast('Duel saved on this device.');return true;
     }catch(error){toast(error.message,true);return false;}
   }
   async function resumeSaved(id,recovery=false){
-    if(starting||match||getStatus()!=='ready')return;const save=(recovery?readRecoveries(learningStorage).entries:readDuelSaves(learningStorage)).find(s=>s.id===id);if(!save)return;
-    const launchToken=++launchSequence;starting=true;const button=[...main.querySelectorAll('[data-resume-duel]')].find(b=>b.dataset.resumeDuel===id);if(button){button.disabled=true;button.textContent='Resuming…';}try{const next=await engine.restoreMatch(save.replay,{cards:getCards()});if(!active||launchToken!==launchSequence){engine.destroyMatch?.(next);return;}config=normalizeSoloConfig(save.config||config);saveId=recovery?save.manualId||null:id;recoveryId=globalThis.crypto.randomUUID();playError=null;decisionFailures=0;resultShown=false;introPending=null;next.deckBackups=save.decks;match=next;if(config.learning&&next.version===2)learner.restore(next,save.learning);else learner.discard();if(persistRecovery()&&recovery)removeRecovery(learningStorage,id);render();schedule();}catch(error){if(active&&launchToken===launchSequence)toast(error.message,true);}finally{if(launchToken===launchSequence){starting=false;if(!match)render();}}
+    if(starting||match||getStatus()!=='ready')return;const save=(recovery?interrupted().entries:savedList().saves).find(s=>s.id===id);if(!save)return;
+    const launchToken=++launchSequence;starting=true;const button=[...main.querySelectorAll('[data-resume-duel]')].find(b=>b.dataset.resumeDuel===id);if(button){button.disabled=true;button.textContent='Resuming…';}try{const next=await engine.restoreMatch(save.replay,{cards:getCards()});if(!active||launchToken!==launchSequence){engine.destroyMatch?.(next);return;}config=normalizeSoloConfig(save.config||config);saveId=recovery?save.manualId||null:id;saveTime=recovery?save.manualTime:save.savedAt;lastCheckpoint=save.savedAt;recoveryId=globalThis.crypto.randomUUID();playError=null;decisionFailures=0;resultShown=false;introPending=null;next.deckBackups=save.decks;match=next;if(config.learning&&next.version===2)learner.restore(next,save.learning);else learner.discard();persistRecovery(recovery?id:null);render();schedule();}catch(error){if(active&&launchToken===launchSequence)toast(error.message,true);}finally{if(launchToken===launchSequence){starting=false;if(!match)render();}}
   }
   function exitCurrent(){
     discardRecovery();cancelThinking();cancelMotion();clearTimeout(timer);presentation++;moving=false;engine.destroyMatch?.(match);learner.discard();match=null;activationDraft=null;activationReview=null;displayLP=null;displayedChain=null;introPending=null;handExpanded=false;inspectedUid=null;fieldSelection=null;closeDialog();render();onExit();
@@ -406,7 +490,7 @@ export function createSoloController({main,modal,getCards,getDecks,getStatus,sho
     const hidden=side===1&&card&&!card.faceUp,available=card&&arenaActions.some(action=>action.uid===card.uid),activity=card?cardActivity(match,card.uid,cue,fieldSelection):{role:'',label:''};
     const label=card?(hidden?`Opponent’s face-down card, zone ${index+1}`:card.card.name):`${zone==='monsters'?'Monster':'Spell / Trap'} Zone ${index+1}`;
     const values=card&&zone==='monsters'?(hidden?{atk:'?',def:'?'}:card.faceUp?cardStatText(card,stats(match,card)):{atk:card.card.atk<0?'?':card.card.atk,def:card.card.def<0?'?':card.card.def}):null;
-    return `<article class="duel-zone-shell ${zone==='monsters'?'monster-slot':'spell-slot'} ${values?'has-stats':''}" data-role="${activity.role}"><div class="duel-zone-surface"><button class="duel-zone ${card?'occupied':''} ${card&&!card.faceUp?'face-down':''} ${card?.position==='defense'?'defense':''} ${available?'actionable':''}" ${card?`data-duel-card="${card.uid}" data-motion-uid="${card.uid}"`:''} data-role="${activity.role}" data-motion-zone="${side}:${zone}:${index}" aria-label="${activity.role==='eligible'?'Legal target: ':''}${escape(label)}${card?.position==='defense'?' · Defense Position':''}${values?` · ATK ${values.atk} DEF ${values.def}`:''}${cardCounters(card).length?' · '+escape(cardCounters(card).map(c=>c.label).join('; ')):''}${activity.label?' · '+escape(activity.label):''}">${card?`<span class="duel-card-visual" style="--card-rotation:${cardRotation(side,card.position,zone)}deg">${hidden||!card.faceUp?cardBack():image(card.card)}</span>${counterBadge(card)}`:'<span class="duel-empty-mark" aria-hidden="true">◇</span>'}</button></div><div class="duel-card-rail">${values?`<div class="duel-card-stats" aria-hidden="true"><span><small>ATK</small><b>${values.atk}</b></span><span><small>DEF</small><b>${values.def}</b></span></div>`:''}${card?`<div class="duel-inline-actions">${quickButtons(card.uid,true)}</div>`:''}</div></article>`;
+    return `<article class="duel-zone-shell ${zone==='monsters'?'monster-slot':'spell-slot'} ${values?'has-stats':''}" data-role="${activity.role}"><div class="duel-zone-surface"><button class="duel-zone ${card?'occupied':''} ${card&&!card.faceUp?'face-down':''} ${card?.position==='defense'?'defense':''} ${available?'actionable':''}" ${card?`data-duel-card="${card.uid}" data-motion-uid="${card.uid}"`:''} data-role="${activity.role}" data-motion-zone="${side}:${zone}:${index}" aria-label="${activity.role==='eligible'?'Legal target: ':''}${escape(label)}${card?.position==='defense'?' · Defense Position':''}${values?` · ATK ${values.atk} DEF ${values.def}`:''}${cardCounters(card).length?' · '+escape(cardCounters(card).map(c=>c.label).join('; ')):''}${activity.label?' · '+escape(activity.label):''}">${card?`<span class="duel-card-visual" style="--card-rotation:${cardRotation(side,card.position,zone)}deg">${hidden||!card.faceUp?cardBack():image(card.card)}</span>${counterBadge(card)}`:zoneMark(zone)}</button></div><div class="duel-card-rail">${values?`<div class="duel-card-stats" aria-hidden="true"><span><small>ATK</small><b>${values.atk}</b></span><span><small>DEF</small><b>${values.def}</b></span></div>`:''}${card?`<div class="duel-inline-actions">${quickButtons(card.uid,true)}</div>`:''}</div></article>`;
   }
   function renderLife(side){
     const player=match.players[side],direct=fieldCandidates(fieldSelection).directSide===side;
@@ -417,16 +501,16 @@ export function createSoloController({main,modal,getCards,getDecks,getStatus,sho
   function renderPileZone(side,zone){
     const player=match.players[side],cards=player[zone],top=['grave','banished'].includes(zone)?cards.at(-1):null,name={deck:'Deck',grave:'Graveyard',extra:'Extra Deck',banished:'Banished'}[zone];
     const activity=cards.map(card=>cardActivity(match,card.uid,cue,fieldSelection)).find(value=>['source','target'].includes(value.role))||{role:''};
-    return `<article class="duel-zone-shell duel-pile-slot" data-pile-zone="${zone}" title="${name}" ${zone==='grave'?`data-motion-zone="${side}:piles"`:''}><div class="duel-zone-surface"><button class="duel-zone duel-pile-zone ${cards.length?'occupied':''}" data-duel-pile="${side}" data-duel-pile-zone="${zone}" data-motion-zone="${side}:${zone}" ${top?`data-motion-uid="${top.uid}"`:''} data-role="${activity.role}" aria-label="${side?'AI':'Your'} ${name}: ${cards.length} cards; ${side&&zone==='extra'?'contents hidden':'open pile'}">${cards.length?`<span class="duel-card-visual" style="--card-rotation:${cardRotation(side,null,zone)}deg">${top&&!isHidden(top.uid)?image(top.card):cardBack()}</span>`:'<span class="duel-empty-mark" aria-hidden="true">◇</span>'}</button></div><b class="duel-pile-count" aria-hidden="true">${cards.length}</b></article>`;
+    return `<article class="duel-zone-shell duel-pile-slot" data-pile-zone="${zone}" title="${name}" ${zone==='grave'?`data-motion-zone="${side}:piles"`:''}><div class="duel-zone-surface"><button class="duel-zone duel-pile-zone ${cards.length?'occupied':''}" data-duel-pile="${side}" data-duel-pile-zone="${zone}" data-motion-zone="${side}:${zone}" ${top?`data-motion-uid="${top.uid}"`:''} data-role="${activity.role}" aria-label="${side?'AI':'Your'} ${name}: ${cards.length} cards; ${side&&zone==='extra'?'contents hidden':'open pile'}">${cards.length?`<span class="duel-card-visual" style="--card-rotation:${cardRotation(side,null,zone)}deg">${top&&!isHidden(top.uid)?image(top.card):cardBack()}</span>`:zoneMark(zone)}</button></div><b class="duel-pile-count" aria-hidden="true">${cards.length}</b></article>`;
   }
   function renderFieldZone(side){
     const field=match.players[side].field,hidden=side===1&&field&&!field.faceUp,activity=field?cardActivity(match,field.uid,cue,fieldSelection):{role:'',label:''};
-    return `<article class="duel-zone-shell duel-field-slot" data-pile-zone="field"><div class="duel-zone-surface"><button class="duel-zone duel-field-zone ${field?'occupied':''}" ${field?`data-duel-card="${field.uid}" data-motion-uid="${field.uid}"`:'disabled'} data-motion-zone="${side}:field" data-role="${activity.role}" aria-label="${activity.role==='eligible'?'Legal target: ':''}${field?hidden?'Opponent’s Set Field Spell':escape(field.card.name):'Empty Field Spell zone'}${cardCounters(field).length?' · '+escape(cardCounters(field).map(c=>c.label).join('; ')):''}">${field?`<span class="duel-card-visual" style="--card-rotation:${cardRotation(side,null,'field')}deg">${hidden||!field.faceUp?cardBack():image(field.card)}</span>${counterBadge(field)}`:'<span class="duel-empty-mark" aria-hidden="true">◇</span>'}</button></div>${field?`<div class="duel-inline-actions">${quickButtons(field.uid,true)}</div>`:''}</article>`;
+    return `<article class="duel-zone-shell duel-field-slot" data-pile-zone="field"><div class="duel-zone-surface"><button class="duel-zone duel-field-zone ${field?'occupied':''}" ${field?`data-duel-card="${field.uid}" data-motion-uid="${field.uid}"`:'disabled'} data-motion-zone="${side}:field" data-role="${activity.role}" aria-label="${activity.role==='eligible'?'Legal target: ':''}${field?hidden?'Opponent’s Set Field Spell':escape(field.card.name):'Empty Field Spell zone'}${cardCounters(field).length?' · '+escape(cardCounters(field).map(c=>c.label).join('; ')):''}">${field?`<span class="duel-card-visual" style="--card-rotation:${cardRotation(side,null,'field')}deg">${hidden||!field.faceUp?cardBack():image(field.card)}</span>${counterBadge(field)}`:zoneMark('field')}</button></div>${field?`<div class="duel-inline-actions">${quickButtons(field.uid,true)}</div>`:''}</article>`;
   }
   function renderHand(side){
     const player=match.players[side];
     if(side===1)return `<div class="duel-opponent-hand" data-motion-zone="1:hand" role="group" aria-label="AI hand: ${player.hand.length} hidden cards">${player.hand.map(card=>isHidden(card.uid)?`<span class="duel-opponent-card" data-render-key="${card.uid}" data-motion-uid="${card.uid}" aria-hidden="true">${cardBack()}</span>`:`<button class="duel-opponent-card duel-revealed-hand" data-render-key="${card.uid}" data-motion-uid="${card.uid}" data-duel-card="${card.uid}" aria-label="Revealed: ${escape(card.card.name)}">${image(card.card)}</button>`).join('')}</div>`;
-    return `<div class="duel-hand-area" data-expanded="${handExpanded}"><button class="duel-hand-zoom" data-duel="hand-zoom" aria-pressed="${handExpanded}" aria-label="${handExpanded?'Reduce hand size':'Enlarge hand to fit all cards'}">${handExpanded?'1×':'2×'}</button><div class="duel-hand-rack"><div class="duel-hand" data-motion-zone="0:hand" role="group" aria-label="Your hand: ${player.hand.length} cards; all cards visible">${player.hand.map(card=>{const activity=cardActivity(match,card.uid,cue,fieldSelection);return `<article class="duel-hand-shell" data-render-key="${card.uid}" data-role="${activity.role}"><button class="duel-hand-card ${arenaActions.some(action=>action.uid===card.uid)?'actionable':''}" data-duel-card="${card.uid}" data-motion-uid="${card.uid}" data-role="${activity.role}" aria-label="${escape(card.card.name)}${activity.label?' · '+activity.label:''}">${image(card.card)}</button>${activityHTML(card.uid)}<div class="duel-inline-actions">${quickButtons(card.uid)}</div></article>`;}).join('')||'<span class="duel-empty-hand">Your hand is empty</span>'}</div></div></div>`;
+    return `<div class="duel-hand-area" data-expanded="${handExpanded}"><button class="duel-hand-zoom" data-duel="hand-zoom" aria-pressed="${handExpanded}" aria-label="${handExpanded?'Reduce hand size':'Enlarge your hand'}">${handExpanded?'1×':'2×'}</button><div class="duel-hand-rack"><div class="duel-hand" data-motion-zone="0:hand" role="group" aria-label="Your hand: ${player.hand.length} cards">${player.hand.map(card=>{const activity=cardActivity(match,card.uid,cue,fieldSelection);return `<article class="duel-hand-shell" data-render-key="${card.uid}" data-role="${activity.role}"><button class="duel-hand-card ${arenaActions.some(action=>action.uid===card.uid)?'actionable':''}" data-duel-card="${card.uid}" data-motion-uid="${card.uid}" data-role="${activity.role}" aria-label="${escape(card.card.name)}${activity.label?' · '+activity.label:''}">${image(card.card)}</button>${activityHTML(card.uid)}<div class="duel-inline-actions">${quickButtons(card.uid)}</div></article>`;}).join('')||'<span class="duel-empty-hand">Your hand is empty</span>'}</div></div></div>`;
   }
   function renderSide(side){
     const player=match.players[side],row=zone=>{
@@ -460,8 +544,10 @@ export function createSoloController({main,modal,getCards,getDecks,getStatus,sho
     const phases=`<ol class="duel-phases" data-phase="${match.phase}" data-battle-step="${match.battleStep||''}" data-changed="${previousPhase!==match.phase}" aria-label="Phase tracker">${PHASES.map((phase,index)=>`<li ${match.phase===phase?'aria-current="step"':''} class="${index<PHASES.indexOf(match.phase)?'complete':''}" aria-label="${escape(PHASE_LABELS[phase])}" title="${escape(PHASE_LABELS[phase])}"><span>${['D','S','M1','B','M2','E'][index]}</span><small>${phase==='battle'&&BATTLE_STEPS[match.battleStep]?BATTLE_STEPS[match.battleStep].short:PHASE_LABELS[phase]}</small></li>`).join('')}</ol>`;
     patchArena(main,`<div class="duel-session">
       <section class="screen duel-arena ${config.animations&&!reducedMotion.matches?'animated':''}" data-selecting="${!!fieldSelection}" data-intro="${!!introPending}" aria-label="Solo Duel arena">
-      <div class="duel-table" aria-label="Duel field · AI at top, you at bottom; all Monster and Spell/Trap zones visible">
-        ${renderSide(1)}<div class="duel-midline"><p class="duel-prompt" id="duel-decision" role="status" aria-live="polite" title="${escape(prompt)}">${escape(match.reveals?.[0]?.viewer===0?'Inspect the revealed cards, then return to play.':prompt)}</p>${!match.chain.length&&chainSummary(match)?`<button class="duel-chain-open" data-duel="chain" aria-label="View ${match.chain.length?'current':'last'} chain with ${chainSummary(match).total} links">${match.chain.length?'Chain':'Last chain'} ${chainSummary(match).total} ↗</button>`:''}</div><nav class="duel-phase-rail" ${introPending?'inert':''} aria-label="Duel phases">${phases}</nav>${renderSide(0)}<svg class="duel-target-arrows" data-owned-content aria-hidden="true"></svg><div class="duel-intro-host" data-owned-content></div><div class="duel-effect-host" data-owned-content></div><div class="duel-battle-host" data-owned-content></div><nav class="duel-chain-rack" aria-label="Active chain links">${chainRackHTML(displayedChain||match.chain,{disabled:moving})}</nav><div class="duel-feedback-host" data-owned-content aria-live="polite"></div>
+      <div class="duel-table" data-active="${match.active}" aria-label="Duel field · AI at top, you at bottom; all Monster and Spell/Trap zones visible">
+        <div class="atlas-inlay" data-owned-content aria-hidden="true">${compass}</div>
+        <button class="atlas-history" data-duel="log" aria-label="Latest duel event. Open full log"><span>Last move</span><span class="atlas-event">${escape(match.log.at(-1)?.message||'Duel started')}</span></button>
+        ${renderSide(1)}<div class="duel-midline"><strong class="atlas-turn" data-render-key="phase-${match.turn}-${match.phase}"><span>Turn ${match.turn}</span> ${match.active?'AI':'You'} <b>${PHASE_LABELS[match.phase]}</b></strong><p class="duel-prompt" id="duel-decision" role="status" aria-live="polite" title="${escape(prompt)}">${escape(match.reveals?.[0]?.viewer===0?'Inspect the revealed cards, then return to play.':prompt)}</p>${!match.chain.length&&chainSummary(match)?`<button class="duel-chain-open" data-duel="chain" aria-label="View ${match.chain.length?'current':'last'} chain with ${chainSummary(match).total} links">${match.chain.length?'Chain':'Last chain'} ${chainSummary(match).total} ↗</button>`:''}</div><nav class="duel-phase-rail" ${introPending?'inert':''} aria-label="Duel phases">${phases}</nav>${renderSide(0)}<svg class="duel-target-arrows" data-owned-content aria-hidden="true"></svg><div class="duel-intro-host" data-owned-content></div><div class="duel-effect-host" data-owned-content></div><div class="duel-battle-host" data-owned-content></div><nav class="duel-chain-rack" aria-label="Active chain links">${chainRackHTML(displayedChain||match.chain,{disabled:moving})}</nav><div class="duel-feedback-host" data-owned-content aria-live="polite"></div>
       ${renderLife(1)}
       <nav class="duel-utility-actions" aria-label="Duel tools">${match.excavationReport?'<button data-duel="excavation" aria-label="Review excavated cards">'+icon('deck')+'</button>':''}${passing?'<button class="duel-response-policy" data-duel="ask-again" aria-label="Auto-pass is on for this turn; ask again">Auto-pass <b>Undo</b></button>':''}<button class="duel-log-open" data-duel="log" aria-label="Open duel log">${icon('archive')}</button><button class="duel-menu-button" data-duel="duel-menu" aria-label="Duel settings and surrender">•••</button></nav>
       <section class="duel-action-area" aria-label="Current decision" aria-describedby="duel-decision"><div class="duel-controls" data-action-layout="${fieldSelection?.native?'selection':'standard'}">
@@ -614,7 +700,7 @@ export function createSoloController({main,modal,getCards,getDecks,getStatus,sho
       timer=setTimeout(async()=>{
         if(!active)return;if(modal.open){schedule();return;}
         const current=match,prompt=aiActions.map(a=>a.id).join('|'),token=++presentation;thinking=token;
-        const action=aiActions.length===1?aiActions[0]:match.version===2?await aiClient.decide(match,1,{learning:config.learning?learner.model:null}):chooseAIAction(match,1);
+        const action=aiActions.length===1?aiActions[0]:match.version===2?await aiClient.decide(match,1,{difficulty:config.difficulty,learning:config.learning?learner.model:null}):chooseAIAction(match,1);
         if(thinking!==token)return;thinking=0;
         if(!active||moving||match!==current||token!==presentation||document.visibilityState==='hidden')return;
         if(modal.open||prompt!==legalActions(match,1).map(a=>a.id).join('|')){schedule();return;}
@@ -647,7 +733,7 @@ export function createSoloController({main,modal,getCards,getDecks,getStatus,sho
     showDialog(`${header('Duel settings')}
       <div class="duel-menu-preferences">${speedControl()}<div class="duel-menu-toggles"><button class="duel-motion-toggle" data-duel="toggle-motion" aria-pressed="${config.animations}"><span>Card motion</span><b>${config.animations?'On':'Off'}</b></button><button data-duel="learning" class="duel-learning-link"><span>AI learning</span><b>${config.learning?'On':'Off'}</b></button></div></div>
       ${responsePolicy.isPassing(match)?'<button class="duel-response-policy" data-duel="ask-again">Auto-pass is on <b>Ask again</b></button>':''}
-      <p class="duel-menu-note">Save to resume later. Exit ends the current unsaved duel.</p>
+      <p class="duel-menu-note">${lastCheckpoint?'Checkpoint saved at '+new Date(lastCheckpoint).toLocaleTimeString()+'.':'Save to resume later.'} Exit ends the current unsaved duel.</p>
       <div class="duel-menu-footer"><button class="primary" data-action="close">${icon('play')}<span>Resume duel</span></button><button data-duel="save-exit" ${match.winner!==null?'disabled':''}>${icon('save')}<span>Save & exit</span></button><button data-duel="exit-duel">${icon('exit')}<span>Exit duel</span></button><button class="danger" data-duel="surrender" ${match.winner!==null?'disabled':''}>${icon('flag')}<span>Surrender</span></button></div>`,'duel-menu-body');
     const select=modal.querySelector('#duel-ai-speed');select.value=config.aiSpeed;
     select.onchange=event=>{config.aiSpeed=event.target.value;persist();schedule();};
@@ -669,11 +755,11 @@ export function createSoloController({main,modal,getCards,getDecks,getStatus,sho
   }
   function handleClick(event){
     if(!active)return;const target=event.target.closest('button');if(!target)return;
-    if(target.dataset.deleteRecovery){try{removeRecovery(learningStorage,target.dataset.deleteRecovery);render();}catch{toast('Could not discard the interrupted duel.',true);}return;}
+    if(target.dataset.deleteRecovery){deleteEntry(target.dataset.deleteRecovery,true);return;}
     if(target.dataset.resumeRecovery){resumeSaved(target.dataset.resumeRecovery,true);return;}
     if(target.dataset.resumeDuel){resumeSaved(target.dataset.resumeDuel);return;}
-    if(target.dataset.deleteDuel){try{deleteDuelSave(learningStorage,target.dataset.deleteDuel);render();}catch{toast('Could not delete the saved duel.',true);}return;}
-    if(target.dataset.duelTab!==undefined){tab=Number(target.dataset.duelTab);render();if(tab<2&&config.sides[tab].source==='set'&&setsStatus==='idle')requestSets();return;}
+    if(target.dataset.deleteDuel){deleteEntry(target.dataset.deleteDuel,false);return;}
+    if(target.dataset.duelTab!==undefined){tab=Number(target.dataset.duelTab);render();if(tab===3)refreshSaves();if(tab<2&&config.sides[tab].source==='set'&&setsStatus==='idle')requestSets();return;}
     if(target.dataset.duelQuick){if(moving)return;const actions=legalActions(match,0).filter(action=>action.uid===target.dataset.duelQuick&&action.type===target.dataset.duelQuickType);choose(actions,`${labelFor(actions[0]||{})}: ${visibleName(target.dataset.duelQuick)}`);return;}
     if(target.dataset.fieldLp!==undefined){if(fieldSelection&&fieldCandidates(fieldSelection).directSide===Number(target.dataset.fieldLp))pickTarget(null);return;}
     if(target.dataset.duelCard){if(fieldSelection)pickTarget(target.dataset.duelCard);else inspect(target.dataset.duelCard);return;}
@@ -690,7 +776,8 @@ export function createSoloController({main,modal,getCards,getDecks,getStatus,sho
     if(target.dataset.orderMove!==undefined){if(!orderDraft)return;const from=orderDraft.indices.indexOf(Number(target.dataset.orderMove)),to=from+Number(target.dataset.orderDirection);if(from>=0&&to>=0&&to<orderDraft.indices.length){[orderDraft.indices[from],orderDraft.indices[to]]=[orderDraft.indices[to],orderDraft.indices[from]];showOrderPicker();modal.querySelector(`[data-order-move="${target.dataset.orderMove}"][data-order-direction="${target.dataset.orderDirection}"]:not([disabled])`)?.focus({preventScroll:true});}return;}
     const action=target.dataset.duel;
     if(action==='retry-play'){playError=null;decisionFailures=0;cancelThinking();render();schedule();return;}
-    if(action==='export-duel-recovery'){try{const url=URL.createObjectURL(new Blob([exportDuelRecovery(learningStorage)],{type:'application/json'})),anchor=document.createElement('a');anchor.href=url;anchor.download='duel-atlas-duel-recovery.json';anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch{toast('Recovery data could not be exported.',true);}return;}
+    if(action==='import-duel-recovery'){main.querySelector('#duel-backup')?.click();return;}
+    if(action==='export-duel-recovery'){try{const url=URL.createObjectURL(new Blob([store?store.export():exportDuelRecovery(learningStorage)],{type:'application/json'})),anchor=document.createElement('a');anchor.href=url;anchor.download='duel-atlas-duel-recovery.json';anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch{toast('Recovery data could not be exported.',true);}return;}
     if(action==='excavation'){showExcavation();return;}
     if(target.dataset.excavationSide!==undefined){showExcavation(Number(target.dataset.excavationSide));return;}
     if(target.dataset.excavationRead!==undefined){const group=match.excavationReport?.groups.find(g=>g.cards[0]?.controller===excavationSide);readSelection(group?.cards[Number(target.dataset.excavationRead)]?.card,'excavation');return;}
@@ -712,7 +799,11 @@ export function createSoloController({main,modal,getCards,getDecks,getStatus,sho
     if(action==='response-pass'){responseAction('pass');return;}
     if(action==='response-turn'){responseAction('turn');return;}
     if(action==='ask-again'){responsePolicy.askAgain();responseSeen=null;closeDialog();render();return;}
-    if(action==='save-exit'){if(saveCurrent())exitCurrent();return;}
+    if(action==='save-exit'){
+      const current=match;target.disabled=true;
+      saveCurrent().then(ok=>{if(ok&&current===match)exitCurrent();else target.disabled=false;});
+      return;
+    }
     if(action==='exit-duel'){exitCurrent();return;}
     if(action==='hand-zoom'){handExpanded=!handExpanded;render();return;}
     if(action==='view-reveal'){showReveal();return;}
@@ -735,9 +826,16 @@ export function createSoloController({main,modal,getCards,getDecks,getStatus,sho
     if(action==='confirm-choice'){const finish=legalActions(match,0).find(a=>a.finish);if(finish)step(finish);return;}
     if(action==='resolve-choice')choose(legalActions(match,0).filter(a=>['CHOOSE','DISCARD'].includes(a.type)),match.choice?.title||'Discard to six cards',true);
   }
+  function shortcuts(event){
+    if(!active||!match||modal.open||moving||event.repeat||event.ctrlKey||event.metaKey||event.altKey)return;
+    const action={h:'hand-zoom',l:'log',Escape:'duel-menu'}[event.key];
+    if(action)main.querySelector('[data-duel="'+action+'"]')?.click();
+    else if(/^[1-9]$/.test(event.key))main.querySelectorAll('.duel-hand-card')[Number(event.key)-1]?.click();
+  }
+  document.addEventListener('keydown',shortcuts);
   document.addEventListener('click',handleClick);
   return {
-    enter(){active=true;if(!match&&readRecoveries(learningStorage).entries.length)tab=3;render();if(!match&&config.sides.some(s=>s.source==='set')&&setsStatus==='idle')requestSets();},
+    enter(){active=true;if(!match&&interrupted().entries.length)tab=3;render();refreshSaves();if(!match&&config.sides.some(s=>s.source==='set')&&setsStatus==='idle')requestSets();},
     leave(){launchSequence++;starting=false;persistRecovery();clearTimeout(timer);cancelThinking();cancelArt();attackArrows.sync(null,null,{hidden:true});active=false;inspectedUid=null;presentation++;moving=false;cancelMotion();introPending=null;displayLP=null;displayedChain=null;document.documentElement.classList.remove('duel-playing');document.documentElement.dataset.duelRotated='false';document.querySelector('meta[name=theme-color]')?.setAttribute('content','#172621');},
     hasLiveMatch:()=>!!match&&match.winner===null,
     persistRecovery,
@@ -745,7 +843,7 @@ export function createSoloController({main,modal,getCards,getDecks,getStatus,sho
     setDesignedDeck:saveSide,
     getMatch:()=>match,
     getConfig:()=>structuredClone(config),
-    destroy(){persistRecovery();disposed=true;clearRecoveryTimer();launchSequence++;starting=false;tableObserver?.disconnect();cancelThinking();aiClient.destroy();engine.destroyMatch?.(match);learner.discard();cancelArt();attackArrows.destroy();modal.removeEventListener('close',dialogClosed);modal.removeEventListener('cancel',revealCancel,true);active=false;presentation++;moving=false;motion.cancel();intro.cancel();effects.cancel();feedback.cancel();battle.cancel();clearTimeout(timer);document.documentElement.classList.remove('duel-playing');document.documentElement.dataset.duelRotated='false';document.querySelector('meta[name=theme-color]')?.setAttribute('content','#172621');document.removeEventListener('click',handleClick);window.removeEventListener('resize',resize);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',suspendPresentation);window.removeEventListener('pageshow',resumePresentation);reducedMotion.removeEventListener?.('change',cancelMotion);}
+    destroy(){persistRecovery();disposed=true;store?.close();clearRecoveryTimer();launchSequence++;starting=false;tableObserver?.disconnect();cancelThinking();aiClient.destroy();engine.destroyMatch?.(match);learner.discard();cancelArt();attackArrows.destroy();modal.removeEventListener('close',dialogClosed);modal.removeEventListener('cancel',revealCancel,true);active=false;presentation++;moving=false;motion.cancel();intro.cancel();effects.cancel();feedback.cancel();battle.cancel();clearTimeout(timer);document.documentElement.classList.remove('duel-playing');document.documentElement.dataset.duelRotated='false';document.querySelector('meta[name=theme-color]')?.setAttribute('content','#172621');document.removeEventListener('click',handleClick);document.removeEventListener('keydown',shortcuts);window.removeEventListener('resize',resize);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',suspendPresentation);window.removeEventListener('pageshow',resumePresentation);reducedMotion.removeEventListener?.('change',cancelMotion);}
   };
 }
 function mainPhaseLabel(state){return ['main1','main2'].includes(state.phase)?state.turn===1?'Opening turn · Battle is skipped. Summon, Set, or activate a card.':'Summon, Set, or activate a card. Tap your hand to begin.':state.phase==='battle'?'Tap your Attack Position monster to choose an attack.':state.phase==='end'?'End Phase. Continue to your opponent’s turn.':`${PHASE_LABELS[state.phase]} Phase · continue when ready.`;}

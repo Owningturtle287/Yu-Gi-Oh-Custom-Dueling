@@ -5,15 +5,16 @@ import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {normalizeCard,cardCopyName,isExtra} from '../src/core.js';
+import {loadSoloCatalog} from '../src/duel/solo-catalog.js';
 import {supportedPool,ERA_END} from '../src/duel/catalog.js';
 import {defaultSide,eligibleSets,generateDeck,expandDeck,prepareAIDeck,seededRandom,validateDuelDeck} from '../src/duel/decks.js';
 import {loadNativeRules} from '../src/duel/native-loader.js';
 import {createNativeBackend} from '../src/duel/native-engine.js';
 
-assert.ok(process.env.DUEL_CARD_SNAPSHOT,'Set DUEL_CARD_SNAPSHOT to a full API snapshot; the audit makes no card API requests.');
-const cards=JSON.parse(await readFile(process.env.DUEL_CARD_SNAPSHOT,'utf8')).data.map(normalizeCard);
+const pinned=process.env.DUEL_CARD_SNAPSHOT?null:await loadSoloCatalog(async url=>new Response(await readFile(url)));
+const cards=pinned?.cards??JSON.parse(await readFile(process.env.DUEL_CARD_SNAPSHOT,'utf8')).data.map(normalizeCard);
 const pool=supportedPool(cards),byName=new Map(pool.map(c=>[c.name,c])),get=name=>{assert.ok(byName.has(name),name);return byName.get(name);};
-const sets=process.env.DUEL_SET_SNAPSHOT?JSON.parse(await readFile(process.env.DUEL_SET_SNAPSHOT,'utf8')).filter(s=>s.tcg_date&&s.tcg_date<=ERA_END).map(s=>({name:s.set_name,date:s.tcg_date})):[];
+const sets=process.env.DUEL_SET_SNAPSHOT?JSON.parse(await readFile(process.env.DUEL_SET_SNAPSHOT,'utf8')).filter(s=>s.tcg_date&&s.tcg_date<=ERA_END).map(s=>({name:s.set_name,date:s.tcg_date})):pinned?.sets??[];
 const probePool=pool.filter(c=>!process.env.AUDIT_FROM||c.tcgDate>=process.env.AUDIT_FROM);
 const output=resolve(process.env.AUDIT_OUT||'audit-output');await mkdir(output,{recursive:true});
 const games=Number(process.env.AUDIT_GAMES??300),gameStart=Number(process.env.AUDIT_GAME_START||0),limit=Number(process.env.AUDIT_LIMIT||pool.length),start=Number(process.env.AUDIT_SEED||1001);
@@ -27,7 +28,7 @@ const pack=await loadNativeRules({fetchImpl:async url=>new Response(await readFi
 report.configuration={games,gameStart,seed:start,limit,randomVersion:Number(process.env.AUDIT_RANDOM_VERSION||3),promptVersion:2,probeSide,aiSizes,sweep:process.env.AUDIT_SWEEP!=='0',battleFlips:process.env.AUDIT_FLIPS==='1',rulesVersion:Number(process.env.AUDIT_RULES_VERSION||3),probeFrom:process.env.AUDIT_FROM||null,offset,actionLimit:Number(process.env.AUDIT_MAX_ACTIONS||2500)};
 report.rulesRevision=pack.manifest.scriptsRevision;
 report.poolHash=createHash('sha256').update(JSON.stringify(pool.map(c=>[c.id,c.name,c.type,c.desc,c.level,c.atk,c.def,c.race,c.attribute,c.tcgDate]))).digest('hex');
-report.cardsSnapshotHash=createHash('sha256').update(await readFile(process.env.DUEL_CARD_SNAPSHOT)).digest('hex');
+report.cardsSnapshotHash=createHash('sha256').update(await readFile(process.env.DUEL_CARD_SNAPSHOT||'assets/solo/catalog.json')).digest('hex');
 if(process.env.DUEL_SET_SNAPSHOT)report.setsSnapshotHash=createHash('sha256').update(await readFile(process.env.DUEL_SET_SNAPSHOT)).digest('hex');
 const lib={...pack.lib,duelGetMessage(handle){const messages=pack.lib.duelGetMessage(handle);currentEvents.push(...messages);return messages;}};
 const engine=createNativeBackend({rules:()=>({...pack,lib})});
@@ -118,16 +119,17 @@ if(process.env.AUDIT_FLIPS==='1')for(const [index,card] of probePool.filter(c=>/
 const available=eligibleSets(cards,sets,defaultSide()).filter(s=>!s.problem),sources=[defaultSide(),...available.map(s=>({...defaultSide(),source:'set',set:s.name}))];
 const shuffle=(values,seed)=>{const a=[...values],random=seededRandom(seed);for(let i=a.length-1;i;i--){const j=Math.floor(random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
 const staples=['Gemini Elf','Mechanicalchaser','Spear Dragon','D.D. Warrior Lady','Mystical Elf','Pot of Greed','Raigeki','Mystical Space Typhoon','Mirror Force','Monster Reborn','Graceful Charity','Waboku'];
-function coverageDeck(index){
+function coverageDeck(index,size=40){
   const list=shuffle(pool.filter(c=>!isExtra(c)),Math.floor(index/50)+71),main=[],counts=new Map();
-  const add=c=>{const name=cardCopyName(c);if(main.length>=40||(counts.get(name)||0)>=3)return;main.push(c);counts.set(name,(counts.get(name)||0)+1);};
+  const add=c=>{const name=cardCopyName(c);if(main.length>=size||(counts.get(name)||0)>=3)return;main.push(c);counts.set(name,(counts.get(name)||0)+1);};
   for(let n=0;n<20;n++)add(list[(index*20+n)%list.length]);
-  for(let n=0;main.length<40;n++)add(get(staples[n%staples.length]));
+  for(let n=0;main.length<size;n++)add(get(staples[n%staples.length]));
   return {name:'Coverage '+index,main,extra:pool.filter(c=>isExtra(c)).slice(index%5,index%5+15)};
 }
 for(let n=gameStart;n<gameStart+games;n++){
-  const seed=start+n,coverageGame=n%3===0,decks=coverageGame?[coverageDeck(n*2),coverageDeck(n*2+1)]:[0,1].map(side=>expandDeck(generateDeck(cards,sources[(n+side*7)%sources.length],sets,seed*97+side),cards));
-  const aiSize=aiSizes[n%aiSizes.length],saved={sections:{main:decks[1].main.map(card=>({card,quantity:1})),extra:decks[1].extra.map(card=>({card,quantity:1})),side:[]}};decks[1]=expandDeck(prepareAIDeck(saved,cards,{...defaultSide(),size:aiSize},seed*37),cards);
+  const aiSize=aiSizes[n%aiSizes.length];
+  const seed=start+n,coverageGame=n%3===0,decks=coverageGame?[coverageDeck(n*2),coverageDeck(n*2+1,aiSize)]:[0,1].map(side=>expandDeck(generateDeck(cards,sources[(n+side*7)%sources.length],sets,seed*97+side),cards));
+  const saved={sections:{main:decks[1].main.map(card=>({card,quantity:1})),extra:decks[1].extra.map(card=>({card,quantity:1})),side:[]}};decks[1]=expandDeck(prepareAIDeck(saved,cards,{...defaultSide(),size:aiSize},seed*37),cards);
   report.aiDeckSizes??={};report.aiDeckSizes[aiSize]=(report.aiDeckSizes[aiSize]||0)+1;
   await run(`game:${n}:ai${aiSize}:${coverageGame?'coverage':sources[n%sources.length].set||'random'}`,decks,{seed,first:n%2,lp:n%4===0?4000:8000},{full:true,cap:Number(process.env.AUDIT_MAX_ACTIONS||2500),replayAt:n%10===0?25:0});
   if((n+1)%20===0)console.log(JSON.stringify({stage:'games',games:report.games,finished:report.completedGames,failures:report.failures.length,timeouts:report.timeouts.length,actions:report.actions,effects:effects.size}));

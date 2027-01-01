@@ -1,5 +1,6 @@
 // Capability registry: unregistered effects are never admitted as vanilla monsters.
-import { NATIVE_CARD_IDS, NATIVE_ERA_END } from './rules-manifest.js';
+import {coveredCodes,nativeCode} from './card-identity.js';
+import { NATIVE_ERA_END } from './rules-manifest.js';
 export const ERA_END = NATIVE_ERA_END;
 export const ERA_YEAR = Number(ERA_END.slice(0,4));
 export const NORMAL = 'Normal Monster';
@@ -96,7 +97,7 @@ export function support(card) {
   if (card.type === NORMAL && Number.isFinite(card.atk) && card.atk >= 0 && Number.isFinite(card.def) && card.def >= 0) return { ok: true, rule: { op: 'normal' } };
   if (card.type === 'Fusion Monster' && /^"[^"]+"(?: \+ "[^"]+")+\s*$/.test(card.desc?.split(/\r?\n/)[0]) && !card.desc?.split(/\r?\n/).slice(1).join('').trim()) return { ok: true, rule: { op: 'fusionBody', materials: [...card.desc.matchAll(/"([^"\\]+)"/g)].map(m => m[1]) } };
   if (Object.hasOwn(effects, card.name)) return { ok: true, rule: effects[card.name] };
-  if (NATIVE_CARD_IDS.has(card.id)) return {ok:true,rule:{op:'native',materials:[...(card.desc?.split(/\r?\n/)[0]||'').matchAll(/"([^"]+)"/g)].map(m=>m[1])}};
+  if (coveredCodes.has(nativeCode(card.id))) return {ok:true,rule:{op:'native',materials:[...(card.desc?.split(/\r?\n/)[0]||'').matchAll(/"([^"]+)"/g)].map(m=>m[1])}};
   return { ok: false, reason: 'No verified rule script in this offline pack' };
 }
 export const ruleFor = card => support(card).rule || {};

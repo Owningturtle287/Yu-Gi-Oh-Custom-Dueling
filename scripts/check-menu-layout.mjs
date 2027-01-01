@@ -9,7 +9,7 @@ await new Promise((resolve,reject)=>{server.stdout.once('data',resolve);server.o
 await mkdir(output,{recursive:true});
 let browser,page;
 try{
- browser=await chromium.launch({headless:true});
+ browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH});
  const raw=[...JSON.parse(await readFile('tests/jar-graphics-fixtures.json')).data,...JSON.parse(await readFile('tests/chain-feedback-fixtures.json')).data,...JSON.parse(await readFile('tests/mechanics-audit-fixtures.json')).data,...JSON.parse(await readFile('tests/rules-fixtures.json')).data,...JSON.parse(await readFile('tests/audit-fixtures.json')).data,...JSON.parse(await readFile('tests/level-up-fixtures.json')).data,...JSON.parse(await readFile('tests/era2006-fixtures.json')).data.filter(c=>['Alien Grey','Clock Tower Prison','Cyber Dragon','Elemental HERO Neos'].includes(c.name))];
  raw.push(...JSON.parse(await readFile('tests/era2010-fixtures.json')).data.filter(c=>['Stardust Dragon','Flamvell Magician','Junk Synchron','Effect Veiler'].includes(c.name)));
  const cards=[...new Map(raw.map(c=>[c.id,{...c,card_sets:[{set_name:'Layout test set'}]}])).values()].map(c=>({...c,card_images:raw.find(source=>source.id===c.id&&source.card_images?.[0]?.image_url)?.card_images||c.card_images}));
@@ -51,6 +51,9 @@ try{
  async function capture(name){await page.locator('#modal img').evaluateAll(nodes=>Promise.all(nodes.map(img=>img.decode().catch(()=>{}))));await page.screenshot({path:`${output}/${name}.png`});}
  for(const [width,height] of [[844,390],[667,375],[568,320],[740,360],[390,844],[320,568],[1280,720],[1024,768]]){
   const context=await browser.newContext({viewport:{width,height},serviceWorkers:'block'});page=await context.newPage();
+  // Keep this small fixture deterministic. Real pack + SW installation are
+  // exercised separately in the offline lifecycle test.
+  await page.route('**/assets/solo/catalog.json',route=>route.fulfill({status:404}));
   await page.route('**/db.ygoprodeck.com/api/**',route=>route.fulfill({json:route.request().url().includes('cardsets.php')?[{set_name:'Layout test set',tcg_date:'2003-01-01'}]:{data:cards}}));
   await page.route('**/images.ygoprodeck.com/**',route=>route.abort());
   await page.addInitScript(()=>localStorage.setItem('duel-atlas.solo-config.v1',JSON.stringify({animations:false,aiSpeed:'deliberate',first:'you'})));
@@ -140,7 +143,7 @@ try{
   }
   await page.locator('[data-duel-tab="1"]').click();
   for(const source of ['saved','set','cards']){
-   await page.locator('#solo-source').selectOption(source);await page.locator('#solo-size').selectOption('60');assert.equal(await page.locator('#solo-size').inputValue(),'60');await visibleControls('.solo-setup button,.solo-setup select');
+   await page.locator('#solo-source').selectOption(source);if(source==='saved'){assert.ok(await page.locator('#solo-size').isDisabled());await page.locator('#solo-resize').selectOption('resize');}await page.locator('#solo-size').selectOption('60');assert.equal(await page.locator('#solo-size').inputValue(),'60');await visibleControls('.solo-setup button,.solo-setup select');
    if(source==='set')await capture(`ai-deck-size-${width}x${height}`);
   }
   await page.locator('#solo-size').selectOption('30');await page.locator('[data-duel-tab="0"]').click();await page.locator('[data-duel-tab="1"]').click();assert.equal(await page.locator('#solo-size').inputValue(),'30');
@@ -175,7 +178,7 @@ try{
      let match=await engine.createMatch([0,1].map(()=>({name:'Layout test',main:Array(40).fill(get('Mystical Elf')),extra:[]})),{cards:catalog,seed:27,openingHands:[[],[]],initialFields:[{monsters:[{card:get('Mystical Elf')}],spells:[{card:get(card),faceUp:false}]},{}]});
      match=engine.applyAction(match,match.actions[0].find(a=>a.type==='ACTIVATE'),0);
      const main=document.querySelector('#main'),modal=document.querySelector('#modal');
-     const controller=createSoloController({main,modal,getCards:()=>catalog,getDecks:()=>[],getStatus:()=>'ready',showDialog:(html,classes)=>{modal.innerHTML=`<div class="dialog-body ${classes}">${html}</div>`;if(!modal.open)modal.showModal();},closeDialog:()=>modal.close(),dialogHeader:title=>`<div class="dialog-header"><h2>${title}</h2><button data-action="close">×</button></div>`,toast:message=>{throw Error(message);},onDesign(){},engine:{...engine,createMatch:async()=>match}});
+     const controller=createSoloController({main,modal,dbFactory:null,getCards:()=>catalog,getDecks:()=>[],getStatus:()=>'ready',showDialog:(html,classes)=>{modal.innerHTML=`<div class="dialog-body ${classes}">${html}</div>`;if(!modal.open)modal.showModal();},closeDialog:()=>modal.close(),dialogHeader:title=>`<div class="dialog-header"><h2>${title}</h2><button data-action="close">×</button></div>`,toast:message=>{throw Error(message);},onDesign(){},engine:{...engine,createMatch:async()=>match}});
      controller.enter();main.querySelector('[data-duel="start"]').click();window.layoutRig=controller;
     },card);
     await page.locator('.duel-declaration-picker').waitFor();
@@ -198,7 +201,7 @@ try{
   await page.evaluate(async()=>{
    const {navigate,state}=await import('/src/app.js');navigate('home');const {createNativeBackend}=await import('/src/duel/native-engine.js'),{createSoloController}=await import('/src/duel/ui.js');const catalog=state.cards,get=name=>catalog.find(c=>c.name===name),engine=createNativeBackend();
    let match=await engine.createMatch([0,1].map(()=>({name:'Trigger order',main:Array(40).fill(get('Mystical Elf')),extra:[]})),{cards:catalog,seed:27,openingHands:[[get('Dark Hole')],[]],initialFields:[{monsters:['Sangan','Witch of the Black Forest'].map(name=>({card:get(name)}))},{}]});match=engine.applyAction(match,match.actions[0].find(a=>a.type==='ACTIVATE'),0);
-   const main=document.querySelector('#main'),modal=document.querySelector('#modal');const controller=createSoloController({main,modal,getCards:()=>catalog,getDecks:()=>[],getStatus:()=>'ready',showDialog:(html,classes)=>{modal.innerHTML=`<div class="dialog-body ${classes}">${html}</div>`;if(!modal.open)modal.showModal();},closeDialog:()=>modal.close(),dialogHeader:title=>`<div class="dialog-header"><h2>${title}</h2><button data-action="close">×</button></div>`,toast:message=>{throw Error(message);},onDesign(){},engine:{...engine,createMatch:async()=>match}});controller.enter();main.querySelector('[data-duel="start"]').click();window.layoutRig=controller;
+   const main=document.querySelector('#main'),modal=document.querySelector('#modal');const controller=createSoloController({main,modal,dbFactory:null,getCards:()=>catalog,getDecks:()=>[],getStatus:()=>'ready',showDialog:(html,classes)=>{modal.innerHTML=`<div class="dialog-body ${classes}">${html}</div>`;if(!modal.open)modal.showModal();},closeDialog:()=>modal.close(),dialogHeader:title=>`<div class="dialog-header"><h2>${title}</h2><button data-action="close">×</button></div>`,toast:message=>{throw Error(message);},onDesign(){},engine:{...engine,createMatch:async()=>match}});controller.enter();main.querySelector('[data-duel="start"]').click();window.layoutRig=controller;
   });
   await page.locator('.duel-response-body').waitFor();assert.match(await page.locator('.duel-response-context').textContent(),/Choose the next required effect/);assert.equal(await page.locator('[data-duel="response-pass"],[data-duel="response-turn"]').count(),0);await capture(`required-order-before-${width}x${height}`);await visibleControls('.duel-response-body button');
   await page.locator('[data-response-index][aria-label^="Witch"]').click();await capture(`required-trigger-order-${width}x${height}`);await page.locator('[data-duel="response-activate"]').click();await page.waitForFunction(()=>window.layoutRig.getMatch().choice&&document.querySelector('.duel-arena')?.dataset.moving==='false');assert.deepEqual(await page.evaluate(()=>window.layoutRig.getMatch().chain.map(c=>c.card.name)),['Witch of the Black Forest','Sangan']);await page.evaluate(()=>window.layoutRig.destroy());
@@ -215,7 +218,7 @@ try{
    for(let n=0;n<120&&(match.choice||match.window||match.pending);n++){const side=match.actions[0].length?0:1;match=engine.applyAction(match,match.actions[side].find(a=>a.type==='PASS')||engine.chooseAIAction(match,side),side);}
    apply('NEXT',0);if(match.phase!=='main2')throw Error('Expected Main Phase 2 after battle');
    const main=document.querySelector('#main'),modal=document.querySelector('#modal');
-   const controller=createSoloController({main,modal,getCards:()=>catalog,getDecks:()=>[],getStatus:()=>'ready',showDialog:(html,classes)=>{modal.innerHTML=`<div class="dialog-body ${classes}">${html}</div>`;if(!modal.open)modal.showModal();},closeDialog:()=>modal.close(),dialogHeader:title=>`<div class="dialog-header"><h2>${title}</h2><button data-action="close">×</button></div>`,toast:message=>{throw Error(message);},onDesign(){},engine:{...engine,createMatch:async()=>match}});
+   const controller=createSoloController({main,modal,dbFactory:null,getCards:()=>catalog,getDecks:()=>[],getStatus:()=>'ready',showDialog:(html,classes)=>{modal.innerHTML=`<div class="dialog-body ${classes}">${html}</div>`;if(!modal.open)modal.showModal();},closeDialog:()=>modal.close(),dialogHeader:title=>`<div class="dialog-header"><h2>${title}</h2><button data-action="close">×</button></div>`,toast:message=>{throw Error(message);},onDesign(){},engine:{...engine,createMatch:async()=>match}});
    controller.enter();main.querySelector('[data-duel="start"]').click();window.layoutRig=controller;
   });
   await page.locator('.duel-arena[data-moving="false"]').waitFor();
@@ -233,7 +236,7 @@ try{
    const {navigate,state}=await import('/src/app.js');navigate('home');const {createNativeBackend}=await import('/src/duel/native-engine.js'),{createSoloController}=await import('/src/duel/ui.js');
    const catalog=state.cards,get=name=>catalog.find(c=>c.name===name),engine=createNativeBackend();
    const match=await engine.createMatch([0,1].map(()=>({name:'Effect review',main:Array(40).fill(get('Mystical Elf')),extra:[]})),{cards:catalog,seed:17,openingHands:[[get('Armed Dragon LV7')],[]],initialFields:[{monsters:[{card:get('Armed Dragon LV5')}]},{monsters:[{card:get('Mystical Elf')}]}]});
-   const main=document.querySelector('#main'),modal=document.querySelector('#modal');const controller=createSoloController({main,modal,getCards:()=>catalog,getDecks:()=>[],getStatus:()=>'ready',showDialog:(html,classes)=>{modal.innerHTML=`<div class="dialog-body ${classes}">${html}</div>`;if(!modal.open)modal.showModal();},closeDialog:()=>modal.close(),dialogHeader:title=>`<div class="dialog-header"><h2>${title}</h2><button data-action="close">×</button></div>`,toast:message=>{throw Error(message);},onDesign(){},engine:{...engine,createMatch:async()=>match}});controller.enter();main.querySelector('[data-duel="start"]').click();window.layoutRig=controller;
+   const main=document.querySelector('#main'),modal=document.querySelector('#modal');const controller=createSoloController({main,modal,dbFactory:null,getCards:()=>catalog,getDecks:()=>[],getStatus:()=>'ready',showDialog:(html,classes)=>{modal.innerHTML=`<div class="dialog-body ${classes}">${html}</div>`;if(!modal.open)modal.showModal();},closeDialog:()=>modal.close(),dialogHeader:title=>`<div class="dialog-header"><h2>${title}</h2><button data-action="close">×</button></div>`,toast:message=>{throw Error(message);},onDesign(){},engine:{...engine,createMatch:async()=>match}});controller.enter();main.querySelector('[data-duel="start"]').click();window.layoutRig=controller;
   });
   await page.locator('.duel-arena[data-moving="false"]').waitFor();const reviewSource=await page.evaluate(()=>window.layoutRig.getMatch().players[0].monsters[0].uid);await page.locator(`[data-duel-card="${reviewSource}"]`).click();await page.locator('[data-duel-group]').filter({hasText:'Activate · Destroy'}).click();
   await visibleControls('.duel-activation-review button');assert.match(await page.locator('[aria-label="Effect to activate"]').textContent(),/send 1 monster from your hand/);await capture(`activation-review-${width}x${height}`);
@@ -243,7 +246,7 @@ try{
   await page.evaluate(async()=>{
    const {navigate,state}=await import('/src/app.js');navigate('home');const {createNativeBackend}=await import('/src/duel/native-engine.js'),{createSoloController}=await import('/src/duel/ui.js');const catalog=state.cards,get=name=>catalog.find(c=>c.name===name),engine=createNativeBackend();
    let match=await engine.createMatch([0,1].map(()=>({name:'Cyber Jar reveal',main:Array(40).fill(get('Mystical Elf')),extra:[]})),{cards:catalog,seed:17,openingHands:[[],[]],initialFields:[{monsters:[{card:get('Cyber Jar'),faceUp:false,defense:true}]},{}]});match=engine.applyAction(match,match.actions[0].find(a=>a.type==='POSITION'),0);
-   const main=document.querySelector('#main'),modal=document.querySelector('#modal');const controller=createSoloController({main,modal,getCards:()=>catalog,getDecks:()=>[],getStatus:()=>'ready',showDialog:(html,classes)=>{modal.innerHTML=`<div class="dialog-body ${classes}">${html}</div>`;if(!modal.open)modal.showModal();},closeDialog:()=>modal.close(),dialogHeader:title=>`<div class="dialog-header"><h2>${title}</h2><button data-action="close">×</button></div>`,toast:message=>{throw Error(message);},onDesign(){},engine:{...engine,createMatch:async()=>match}});controller.enter();main.querySelector('[data-duel="start"]').click();window.layoutRig=controller;
+   const main=document.querySelector('#main'),modal=document.querySelector('#modal');const controller=createSoloController({main,modal,dbFactory:null,getCards:()=>catalog,getDecks:()=>[],getStatus:()=>'ready',showDialog:(html,classes)=>{modal.innerHTML=`<div class="dialog-body ${classes}">${html}</div>`;if(!modal.open)modal.showModal();},closeDialog:()=>modal.close(),dialogHeader:title=>`<div class="dialog-header"><h2>${title}</h2><button data-action="close">×</button></div>`,toast:message=>{throw Error(message);},onDesign(){},engine:{...engine,createMatch:async()=>match}});controller.enter();main.querySelector('[data-duel="start"]').click();window.layoutRig=controller;
   });
   await page.locator('.duel-reveal-list').waitFor();assert.equal(await page.locator('[data-duel-reveal-card]').count(),5);await visibleControls('.duel-reveal-body button');await capture(`cyber-jar-reveal-${width}x${height}`);
   await page.locator('[data-duel="reveal-done"]').click();await page.locator('.duel-position-card').waitFor();assert.match(await page.locator('.duel-position-card').textContent(),/Mystical Elf/);await visibleControls('.duel-picker-body button,.duel-position-card>img,.duel-position-card strong,.duel-position-card small');await capture(`cyber-jar-position-${width}x${height}`);
@@ -258,7 +261,7 @@ try{
    match=engine.applyAction(match,match.actions[0].find(a=>a.type==='POSITION'),0);
    for(let n=0;n<120&&(match.choice||match.window||match.reveals?.length);n++){const side=match.actions[0].length?0:1;match=engine.applyAction(match,match.actions[side].find(a=>a.type==='PASS')||engine.chooseAIAction(match,side),side);}
    const main=document.querySelector('#main'),modal=document.querySelector('#modal');
-   const controller=createSoloController({main,modal,getCards:()=>catalog,getDecks:()=>[],getStatus:()=>'ready',showDialog:(html,classes)=>{modal.innerHTML=`<div class="dialog-body ${classes}">${html}</div>`;if(!modal.open)modal.showModal();},closeDialog:()=>modal.close(),dialogHeader:title=>`<div class="dialog-header"><h2>${title}</h2><button data-action="close">×</button></div>`,toast:message=>{throw Error(message);},onDesign(){},engine:{...engine,createMatch:async()=>match}});
+   const controller=createSoloController({main,modal,dbFactory:null,getCards:()=>catalog,getDecks:()=>[],getStatus:()=>'ready',showDialog:(html,classes)=>{modal.innerHTML=`<div class="dialog-body ${classes}">${html}</div>`;if(!modal.open)modal.showModal();},closeDialog:()=>modal.close(),dialogHeader:title=>`<div class="dialog-header"><h2>${title}</h2><button data-action="close">×</button></div>`,toast:message=>{throw Error(message);},onDesign(){},engine:{...engine,createMatch:async()=>match}});
    controller.enter();main.querySelector('[data-duel="start"]').click();window.layoutRig=controller;
   });
   await page.locator('.duel-counter-badge').waitFor();await page.locator('.duel-arena[data-moving="false"]').waitFor();assert.equal(await page.locator('.duel-counter-badge').getAttribute('title'),'1 A-Counter');
@@ -274,7 +277,7 @@ try{
    match=engine.applyAction(match,match.actions[0].find(a=>a.type==='FLIP'||a.type==='POSITION'),0);
    for(let n=0;n<30&&match.choice?.selectionType!=='sort_card';n++){const side=match.actions[0].length?0:1;match=engine.applyAction(match,match.actions[side].find(a=>a.number===5)||match.actions[side].find(a=>a.type==='PASS')||engine.chooseAIAction(match,side),side);}
    const main=document.querySelector('#main'),modal=document.querySelector('#modal');let launches=0;
-   const controller=createSoloController({main,modal,getCards:()=>catalog,getDecks:()=>[],getStatus:()=>'ready',showDialog:(html,classes)=>{modal.innerHTML=`<div class="dialog-body ${classes}">${html}</div>`;if(!modal.open)modal.showModal();},closeDialog:()=>modal.close(),dialogHeader:title=>`<div class="dialog-header"><h2>${title}</h2><button data-action="close">×</button></div>`,toast:message=>{throw Error(message);},onDesign(){},engine:{...engine,createMatch:async(...args)=>launches++?engine.createMatch(...args):match}});
+   const controller=createSoloController({main,modal,dbFactory:null,getCards:()=>catalog,getDecks:()=>[],getStatus:()=>'ready',showDialog:(html,classes)=>{modal.innerHTML=`<div class="dialog-body ${classes}">${html}</div>`;if(!modal.open)modal.showModal();},closeDialog:()=>modal.close(),dialogHeader:title=>`<div class="dialog-header"><h2>${title}</h2><button data-action="close">×</button></div>`,toast:message=>{throw Error(message);},onDesign(){},engine:{...engine,createMatch:async(...args)=>launches++?engine.createMatch(...args):match}});
    controller.enter();main.querySelector('[data-duel="start"]').click();window.layoutRig=controller;
   });
   await page.locator('.duel-order-picker').waitFor();await visibleControls('.duel-order-picker button');
@@ -310,20 +313,27 @@ try{
    await page.locator('[data-duel="response-turn"]').click();
    await page.waitForFunction(()=>{const s=window.layoutRig.getMatch();return s.phase==='main1'&&!s.choice&&!s.window&&document.querySelector('.duel-arena')?.dataset.moving==='false';});
   }
-  for(const count of [5,10]){
+  for(const count of [5,6,12,20]){
    // This final layout fixture needs no further core actions: expose ten real
    // card instances to the renderer, then destroy the native match afterward.
-   if(count===10)await page.evaluate(()=>{const player=window.layoutRig.getMatch().players[0];player.hand.push(...player.deck.splice(-5));window.layoutRig.refresh();});
+   if(count>5)await page.evaluate(count=>{const player=window.layoutRig.getMatch().players[0];player.hand.push(...player.deck.splice(player.hand.length-count));window.layoutRig.refresh();},count);
    for(const inset of [4,21]){
    await page.evaluate(inset=>{document.documentElement.style.setProperty('--duel-safe-bottom',`${inset}px`);window.layoutRig.refresh();},inset);
-   await visibleControls('.duel-hand-card,.duel-hand-zoom,.duel-controls button');
-   const collisions=await page.locator('.duel-hand-card').evaluateAll(cards=>{
+   await visibleControls('.duel-hand-rack,.duel-hand-zoom,.duel-controls button');
+   assert.ok(await page.locator('.duel-hand-rack').evaluate(rack=>{
+     const card=rack.querySelector('.duel-hand-card'),last=rack.querySelector('.duel-hand-shell:last-child button');
+     rack.scrollLeft=rack.scrollWidth;
+     const r=last.getBoundingClientRect(),reachable=last.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+     rack.scrollLeft=0;
+     return reachable&&Math.min(card.offsetWidth,card.offsetHeight)>=44;
+   }),'Last hand card is reachable with a 44px minimum target');
+   const collisions=await page.locator('.duel-hand-rack').evaluateAll(cards=>{
     const controls=[...document.querySelectorAll('.duel-controls button,.player-life,.duel-hand-zoom')].filter(n=>n.getClientRects().length).map(n=>n.getBoundingClientRect());
     return cards.flatMap(n=>{const r=n.getBoundingClientRect();return controls.some(c=>Math.min(r.right,c.right)-Math.max(r.left,c.left)>1&&Math.min(r.bottom,c.bottom)-Math.max(r.top,c.top)>1)?[n.getAttribute('aria-label')]:[];});
    });
    assert.deepEqual(collisions,[],'The lowered/right-shifted hand stays clear of LP, zoom and phase actions');
    await capture(`player-hand-${count}-${inset}-${width}x${height}`);
-   await page.locator('[data-duel="hand-zoom"]').click();await visibleControls('.duel-hand-card,.duel-hand-zoom,.duel-controls button');
+   await page.locator('[data-duel="hand-zoom"]').click();await visibleControls('.duel-hand-rack,.duel-hand-zoom,.duel-controls button');
    await page.locator('[data-duel="hand-zoom"]').click();
    }
   }
@@ -334,7 +344,7 @@ try{
    const {state,navigate}=await import('/src/app.js');navigate('home');const {createNativeBackend}=await import('/src/duel/native-engine.js'),{createSoloController}=await import('/src/duel/ui.js');const catalog=state.cards,get=n=>catalog.find(c=>c.name===n),engine=createNativeBackend();
    let match=await engine.createMatch([0,1].map(()=>({name:'Chain feedback',main:Array(40).fill(get('Mystical Elf')),extra:[]})),{cards:catalog,seed:93,first:0,openingHands:[[get('Dian Keto the Cure Master'),get('Chain Strike')],[]]});
    match=engine.applyAction(match,match.actions[0].find(a=>a.type==='ACTIVATE'&&engine.findCard(match,a.uid)?.card.name==='Dian Keto the Cure Master'),0);
-   const main=document.querySelector('#main'),modal=document.querySelector('#modal');const controller=createSoloController({main,modal,getCards:()=>catalog,getDecks:()=>[],getStatus:()=>'ready',showDialog:(html,classes)=>{modal.innerHTML=`<div class="dialog-body ${classes}">${html}</div>`;if(!modal.open)modal.showModal();},closeDialog:()=>modal.close(),dialogHeader:title=>`<div class="dialog-header"><h2>${title}</h2><button data-action="close">×</button></div>`,toast:message=>{throw Error(message);},onDesign(){},engine:{...engine,createMatch:async()=>match}});controller.enter();main.querySelector('[data-duel="start"]').click();window.layoutRig=controller;
+   const main=document.querySelector('#main'),modal=document.querySelector('#modal');const controller=createSoloController({main,modal,dbFactory:null,getCards:()=>catalog,getDecks:()=>[],getStatus:()=>'ready',showDialog:(html,classes)=>{modal.innerHTML=`<div class="dialog-body ${classes}">${html}</div>`;if(!modal.open)modal.showModal();},closeDialog:()=>modal.close(),dialogHeader:title=>`<div class="dialog-header"><h2>${title}</h2><button data-action="close">×</button></div>`,toast:message=>{throw Error(message);},onDesign(){},engine:{...engine,createMatch:async()=>match}});controller.enter();main.querySelector('[data-duel="start"]').click();window.layoutRig=controller;
   });
   await page.locator('.duel-response-chain').waitFor();await visibleControls('.duel-response-body button');assert.match(await page.locator('[data-duel="response-activate"]').textContent(),/Link 2/);await capture(`chain-response-${width}x${height}`);
   await page.locator('.duel-response-body .dialog-header [data-action="close"]').click();await visibleControls('.duel-chain-rack button');await page.locator('.duel-chain-rack button').first().click();await page.locator('.duel-selection-info').waitFor();assert.match(await page.locator('.duel-selection-info h2').textContent(),/Dian Keto/);await page.locator('[data-duel="selection-back"]').click();await visibleControls('.duel-chain-body button');await page.locator('[data-duel="chain-back"]').click();await page.locator('[data-duel="respond"]').click();await page.locator('.duel-response-chain').click();await visibleControls('.duel-chain-body button');assert.equal(await page.locator('.duel-chain-list li').count(),1);await page.locator('[data-duel="chain-back"]').click();
@@ -381,7 +391,7 @@ try{
   await page.evaluate(async()=>{
    const {state,navigate}=await import('/src/app.js');navigate('home');const {createNativeBackend}=await import('/src/duel/native-engine.js'),{createSoloController}=await import('/src/duel/ui.js'),catalog=state.cards,get=n=>catalog.find(c=>c.name===n),engine=createNativeBackend();
    let match=await engine.createMatch([0,1].map(()=>({name:'Jar excavation',main:['Dark Hole','Pot of Greed','Dark Magician','Mystical Elf','Dark Hole','Pot of Greed'].map(get),extra:[]})),{cards:catalog,seed:3,first:0,openingHands:[[],[]],initialFields:[{monsters:[{card:get('Morphing Jar #2'),faceUp:false,defense:true},{card:get('Mystical Elf')}]},{monsters:[{card:get('Mystical Elf')}]}]});match=engine.applyAction(match,match.actions[0].find(a=>a.type==='POSITION'&&a.flip),0);
-   const main=document.querySelector('#main'),modal=document.querySelector('#modal');const controller=createSoloController({main,modal,getCards:()=>catalog,getDecks:()=>[],getStatus:()=>'ready',showDialog:(html,classes)=>{modal.innerHTML=`<div class="dialog-body ${classes}">${html}</div>`;if(!modal.open)modal.showModal();},closeDialog:()=>modal.close(),dialogHeader:t=>`<div class="dialog-header"><h2>${t}</h2><button data-action="close">×</button></div>`,toast:e=>{throw Error(e);},onDesign(){},engine:{...engine,createMatch:async()=>match}});controller.enter();main.querySelector('[data-duel="start"]').click();window.layoutRig=controller;
+   const main=document.querySelector('#main'),modal=document.querySelector('#modal');const controller=createSoloController({main,modal,dbFactory:null,getCards:()=>catalog,getDecks:()=>[],getStatus:()=>'ready',showDialog:(html,classes)=>{modal.innerHTML=`<div class="dialog-body ${classes}">${html}</div>`;if(!modal.open)modal.showModal();},closeDialog:()=>modal.close(),dialogHeader:t=>`<div class="dialog-header"><h2>${t}</h2><button data-action="close">×</button></div>`,toast:e=>{throw Error(e);},onDesign(){},engine:{...engine,createMatch:async()=>match}});controller.enter();main.querySelector('[data-duel="start"]').click();window.layoutRig=controller;
   });
   await page.locator('.duel-reveal-body').waitFor();assert.match(await page.locator('.duel-reveal-caption').textContent(),/Your excavation/);await visibleControls('.duel-reveal-footer button');assert.equal(await page.locator('.duel-excavation-strip .duel-reveal-thumb img').count(),6);assert.ok(await page.locator('.duel-excavation-strip button').first().evaluate(button=>{const tray=button.closest('ol');return button.offsetHeight<=tray.clientHeight+1;}),'Excavation images and labels fit above Continue');await capture(`jar-your-excavation-${width}x${height}`);
   await page.locator('[data-duel="reveal-done"]').click();await page.waitForFunction(()=>document.querySelector('.duel-reveal-caption')?.textContent.includes('AI'));await capture(`jar-ai-excavation-${width}x${height}`);await page.locator('[data-duel="reveal-done"]').click();await page.waitForFunction(()=>!window.layoutRig.getMatch().reveals.length&&document.querySelector('.duel-arena').dataset.moving==='false');
@@ -392,7 +402,7 @@ try{
   await page.evaluate(async()=>{
    const {state,navigate}=await import('/src/app.js');navigate('home');const {createNativeBackend}=await import('/src/duel/native-engine.js'),{createSoloController}=await import('/src/duel/ui.js'),catalog=state.cards,get=n=>catalog.find(c=>c.name===n),engine=createNativeBackend();
    let match=await engine.createMatch([0,1].map(()=>({name:'Synchro layout',main:Array(40).fill(get('Mystical Elf')),extra:[get('Stardust Dragon')]})),{cards:catalog,seed:131,openingHands:[[],[]],initialFields:[{monsters:['Flamvell Magician','Mystical Elf','Mystical Elf'].map(n=>({card:get(n)}))},{}]});match=engine.applyAction(match,match.actions[0].find(a=>a.special&&a.type==='SUMMON'),0);
-   const main=document.querySelector('#main'),modal=document.querySelector('#modal');const controller=createSoloController({main,modal,getCards:()=>catalog,getDecks:()=>[],getStatus:()=>'ready',showDialog:(html,classes)=>{modal.innerHTML=`<div class="dialog-body ${classes}">${html}</div>`;if(!modal.open)modal.showModal();},closeDialog:()=>{if(modal.open)modal.close();},dialogHeader:t=>`<div class="dialog-header"><h2>${t}</h2><button data-action="close">×</button></div>`,toast:e=>{throw Error(e);},onDesign(){},engine:{...engine,createMatch:async()=>match}});controller.enter();main.querySelector('[data-duel="start"]').click();window.layoutRig=controller;
+   const main=document.querySelector('#main'),modal=document.querySelector('#modal');const controller=createSoloController({main,modal,dbFactory:null,getCards:()=>catalog,getDecks:()=>[],getStatus:()=>'ready',showDialog:(html,classes)=>{modal.innerHTML=`<div class="dialog-body ${classes}">${html}</div>`;if(!modal.open)modal.showModal();},closeDialog:()=>{if(modal.open)modal.close();},dialogHeader:t=>`<div class="dialog-header"><h2>${t}</h2><button data-action="close">×</button></div>`,toast:e=>{throw Error(e);},onDesign(){},engine:{...engine,createMatch:async()=>match}});controller.enter();main.querySelector('[data-duel="start"]').click();window.layoutRig=controller;
   });
   await page.waitForFunction(()=>document.querySelector('.duel-arena')?.dataset.moving==='false');
   for(let step=0;step<6&&await page.evaluate(()=>!!window.layoutRig.getMatch().choice);step++){

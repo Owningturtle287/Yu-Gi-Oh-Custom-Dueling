@@ -1,3 +1,4 @@
+import {nativeCode} from './duel/card-identity.js';
 export const MIN_RELEASE_YEAR = 1996;
 import {SUBTYPES,MECHANICS} from './card-filters.js';
 export {SUBTYPES} from './card-filters.js';
@@ -36,8 +37,8 @@ export function releaseRangeFilter(startYear,endYear,{basis='tcg'}={}){
 export const availableInRange=(card,startYear,endYear,options)=>releaseRangeFilter(startYear,endYear,options)(card);
 export function hydrateDeckDates(deck, index) {
   return { ...deck, sections: Object.fromEntries(Object.entries(deck.sections).map(([section, entries]) => [section, entries.map(entry => {
-    const current = index.get(entry.card.id);
-    return current ? { ...entry, card: { ...entry.card, tcgDate: current.tcgDate, ocgDate: current.ocgDate, setNames:current.setNames||entry.card.setNames||[] } } : entry;
+    const current = index.get(nativeCode(entry.card.id));
+    return current ? { ...entry, card: { ...entry.card, id:nativeCode(current.id), tcgDate: current.tcgDate, ocgDate: current.ocgDate, setNames:current.setNames||entry.card.setNames||[] } } : entry;
   })])) };
 }
 // Context comes from the same dated archive as the filter, not a speculative timeline.

@@ -112,6 +112,27 @@ export function createMotionPlayer(root) {
       const finished = animation.finished?.catch(() => {}) || Promise.resolve();
       jobs.push(finished.finally(() => animations.delete(animation))); return finished;
     };
+    function burst(point,delay,side,impact=false){
+      const ring=document.createElement('i');
+      ring.className='atlas-ring';
+      ring.style.width=Math.max(42,Math.min(170,point.width*1.35))+'px';
+      const color=impact?'#ffe2a0':side?'#ff92b4':'#70ffdf';
+      ring.style.color=color;
+      layer.append(ring);
+      run(ring,[
+        {transform:transform(point,-45,.18),opacity:0},
+        {transform:transform(point,-14,.94),opacity:.95,offset:.38},
+        {transform:transform(point,12,1.48),opacity:0}
+      ],{duration:460,delay,fill:'both',easing:'ease-out'});
+      for(let i=0;i<10;i++){
+        const a=i*Math.PI/5,ray=document.createElement('i');
+        ray.className='atlas-spark';ray.style.color=i%2?color:'#fff0b5';layer.append(ray);
+        const offset=r=>transform({x:point.x+Math.cos(a)*r,y:point.y+Math.sin(a)*r},i*36+90);
+        const distance=Math.max(32,point.width)*(i%2?.92:1.34);
+        run(ray,[{transform:offset(5),opacity:0},{transform:offset(distance*.55),opacity:1,offset:.32},{transform:offset(distance),opacity:0}],
+          {duration:390,delay:delay+40,fill:'both',easing:'ease-out'});
+      }
+    }
     for (const motion of motions) {
       if(motion.type==='effect'){
         const source=after.cards.get(motion.uid)||before.cards.get(motion.uid),target=after.cards.get(motion.target)||before.cards.get(motion.target);
@@ -130,6 +151,7 @@ export function createMotionPlayer(root) {
       if(motion.type==='impact'){
         const target=before.cards.get(motion.target)||after.cards.get(motion.target)||after.zones.get(motion.to);if(!target)continue;
         const impact=document.createElement('span');impact.className='duel-impact';layer.append(impact);
+        burst(target,motions.some(m=>m.type==='attack')?420:0,0,true);
         run(impact,[{transform:transform(target,0,.2),opacity:0},{transform:transform(target,0,1),opacity:.95,offset:.25},{transform:transform(target,0,1.65),opacity:0}],{duration:500,delay:motions.some(m=>m.type==='attack')?420:0,easing:ease,fill:'both'});
         continue;
       }
@@ -176,7 +198,11 @@ export function createMotionPlayer(root) {
         const targetWidth = motion.end.rotation%180!==0 ? to.height : toCard ? to.width : 34;
         const scale = Math.max(.45, Math.min(1.8, targetWidth / Math.max(width, 1)));
         frames = [{ transform: transform(from, motion.start.rotation), opacity: 1 }, { transform: transform(mid, (motion.start.rotation + motion.end.rotation) / 2 - (motion.draw ? 8 : 0), 1.08), opacity: 1, offset: .48 }, { transform: transform(to, motion.end.rotation, scale), opacity: toCard ? 1 : .3 }];
-        duration = motion.type === 'move' ? 600 : 480;
+        duration = motion.type === 'move' ? 520 : 420;
+        if(motion.type==='move'&&motion.to.endsWith(':monsters')&&!motion.end.back){
+          burst(to,delay+270,motion.to.startsWith('1:'));
+          frames.splice(2,0,{transform:transform(to,motion.end.rotation,scale*1.13),opacity:1,offset:.8});
+        }
       }
       if (motion.start.image !== motion.end.image || motion.start.back !== motion.end.back) {
         run(startFace, [{ opacity: 1, transform: 'rotateY(0deg)' }, { opacity: 1, transform: 'rotateY(88deg)', offset: .49 }, { opacity: 0, transform: 'rotateY(90deg)', offset: .5 }, { opacity: 0, transform: 'rotateY(90deg)' }], { duration, delay, fill: 'both', easing: ease });

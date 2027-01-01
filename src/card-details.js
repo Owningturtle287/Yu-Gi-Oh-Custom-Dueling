@@ -7,7 +7,7 @@ export function publicationHTML(card){
   return `<div class="card-publication"><p class="card-release-date"><span>First release</span> ${dates.join(' · ')||'Not recorded'}</p>${sets.length?`<details class="card-set-details"><summary>${escape(sets[0])}${sets.length>1?` · +${sets.length-1} ${sets.length===2?'set':'sets'}`:''}</summary><ul tabindex="0" aria-label="Set memberships">${sets.map(name=>`<li>${escape(name)}</li>`).join('')}</ul></details>`:'<p class="card-no-sets">Set not recorded</p>'}</div>`;
 }
 export function cardFactsHTML(card){
-  const facts=[card.attribute,card.linkval!==undefined?`Link ${card.linkval}`:card.level!==undefined?`${/xyz/i.test(card.type)?'Rank':'Level'} ${card.level}`:'',card.scale!==undefined?`Scale ${card.scale}`:'',card.archetype].filter(Boolean);
+  const facts=[card.attribute,card.linkval!==undefined?`Link ${card.linkval}`:card.level!==undefined&&/Monster/.test(card.type)?`${/xyz/i.test(card.type)?'Rank':'Level'} ${card.level}`:'',card.scale!==undefined?`Scale ${card.scale}`:'',card.archetype].filter(Boolean);
   return `<div class="card-facts"><strong class="duel-card-typing">${escape(cardTypeLabel(card))}</strong>${facts.length?`<span>${escape(facts.join(' · '))}</span>`:''}${card.linkmarkers?.length?`<span>Arrows: ${escape(card.linkmarkers.join(', '))}</span>`:''}</div>`;
 }
 export function battleStatsHTML(card,values=card){
