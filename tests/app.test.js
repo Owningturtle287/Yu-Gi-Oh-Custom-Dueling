@@ -69,6 +69,9 @@ test('home, archive detail, named deck, save/reopen, format, and export menus wo
     $('[data-action="close"]').click();
     $('.bottom-nav [data-route="multiplayer"]').click();
     assert.equal(app.state.route, 'multiplayer');
+    assert.equal($('.peer-kit').getAttribute('href'),'./Duel-Atlas-LAN.zip');
+    assert.match($('.peer-setup').textContent,/Extract All/);
+    $('[data-net="mode"]').click();
     assert.equal($('[data-net="host"]').disabled,false);
     $('[data-net="join"]').click();
     assert.equal($('#room-code').disabled,false);
@@ -491,4 +494,37 @@ test('bulk import preserves a deck saved by another tab after this tab loaded',a
 test('resetting only the release region marks the deck dirty',async()=>{
  const deck=createDeck('OCG','region');deck.releaseBasis='ocg';const {window,app,$}=await boot('reset-region-dirty',JSON.stringify({version:1,decks:[deck]}));
  try{app.navigate('archive');assert.equal(app.state.dirty,false);$('[data-action="filters"]').click();$('[data-action="reset-filters"]').click();assert.equal(app.state.draft.releaseBasis,'tcg');assert.equal(app.state.dirty,true);}finally{window.close();}
+});
+
+test('direct reply shows waiting, times out, and returns to the Wi-Fi setup without a stale connection',async t=>{
+  const {window,app,$}=await boot('reply-timeout');
+  const {signalText}=await import('../src/peer-link.js');
+  const prior=globalThis.RTCPeerConnection;
+  const sdp='v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=candidate:1\r\n';
+  let closed=false;
+  globalThis.RTCPeerConnection=class{
+    iceGatheringState='complete';
+    async setRemoteDescription(){}
+    async createAnswer(){return {type:'answer',sdp};}
+    async setLocalDescription(value){this.localDescription=value;}
+    close(){closed=true;}
+  };
+  try{
+    t.mock.timers.enable({apis:['Date','setInterval']});
+    app.navigate('multiplayer/'+signalText({type:'offer',sdp}));
+    $('#peer-form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.match($('#pair-text').textContent,/Waiting for the host/);
+    assert.equal($('#pair-seconds').textContent,'120s');
+    t.mock.timers.tick(5000);
+    assert.equal($('#pair-seconds').textContent,'115s');
+    t.mock.timers.tick(115000);
+    assert.ok(closed);
+    assert.match($('#peer-notice').textContent,/No confirmation/);
+    assert.ok($('.peer-setup .peer-kit'));
+    assert.equal($('#peer-output'),null);
+  }finally{
+    t.mock.timers.reset();
+    globalThis.RTCPeerConnection=prior;window.close();
+  }
 });

@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {once} from 'node:events';
 import {checksum} from '../src/duel/verify.js';
 import {readSignal,signalText} from '../src/peer-link.js';
-import {localHost} from '../scripts/local-host.mjs';
+import {localHost,roomLinks,homeAddresses} from '../scripts/local-host.mjs';
 import {createNativeBackend} from '../src/duel/native-engine.js';
 import {loadNativeRules} from '../src/duel/native-loader.js';
 import {loadSoloCatalog} from '../src/duel/solo-catalog.js';
@@ -102,6 +102,21 @@ test('deck ordering is a single checked command and stays private',async()=>{
     assert.ok(game.advance(1,{kind:'order',revision,order}));
     assert.equal(game.view(0).revision,revision+1);
   }finally{game.destroy();}
+});
+test('Wi-Fi links prefer a physical adapter and cannot send a phone to localhost or public IPs',()=>{
+  const ips=homeAddresses({
+    Loopback:[{address:'127.0.0.1',internal:true}],
+    'vEthernet (WSL)':[ {address:'172.30.5.1'} ],
+    'Wi-Fi':[{address:'192.168.1.50'},{address:'fe80::a'}],
+    'Other':[{address:'203.0.113.34'},{address:'192.168.1.50'}]
+  });
+  assert.deepEqual(ips,['192.168.1.50','172.30.5.1']);
+  const links=roomLinks(ips,'127.0.0.1',4211,'561011');
+  assert.equal(links[0].url,'http://192.168.1.50:4211/#multiplayer/561011');
+  assert.ok(links[0].image.startsWith('data:image/gif;base64,'));
+  assert.notEqual(links[1].image,links[0].image);
+  assert.equal(roomLinks(ips,'172.30.5.1',4211,'561011')[0].base,'http://172.30.5.1:4211/');
+  assert.deepEqual(roomLinks([],'127.0.0.1',4173,'111111'),[]);
 });
 test('a room admits two seats and rejects a third, an unknown sender or a cross-origin POST',async()=>{
   const server=localHost('assets');server.listen(0,'127.0.0.1');await once(server,'listening');

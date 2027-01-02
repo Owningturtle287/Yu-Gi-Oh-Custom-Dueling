@@ -1,26 +1,29 @@
-# Duel Atlas · v0.9.0
+# Duel Atlas · v0.9.1
 
 A mobile-first Yu-Gi-Oh! PWA with a full card archive, local deck workshop, and solo or local two-player duels in **Edison and 2010 Lab**. The static app uses a bundled WebAssembly rules engine. Play without accounts or a third-party multiplayer service.
 
 Live app: https://Owningturtle287.github.io/Yu-Gi-Oh-Custom-Dueling/
 
-## Local multiplayer in 0.9.0
+## Home Wi-Fi in 0.9.1
 
-**Direct invite** works from the published game. Put both devices on the same Wi-Fi or hotspot, allow local network access if asked and open Multiplayer. Use the same game version and format.
+The recommended setup is a Windows x64 PC and two browsers on the same home network. The PC can be one of the players. A normal home router needs no changes.
 
-1. Choose **Host duel** on either device. Copy or share the invite privately.
-2. Open the invite on the other device or paste it under **Join duel**. Select **Create reply** and send the reply back.
-3. Paste the reply in the original host tab and select **Connect**. Each player chooses a saved or random deck and taps **Ready to duel**.
+1. Download the [Duel Atlas LAN kit](https://owningturtle287.github.io/Yu-Gi-Oh-Custom-Dueling/Duel-Atlas-LAN.zip) on the PC. Right-click the ZIP, choose **Extract All** and open **Start Duel Atlas.cmd** in the extracted folder. The published kit includes a portable Windows x64 Node.js runtime. It installs no service.
+2. Keep the launcher open. Allow private network access only. The local game opens in your browser. If it does not, open the PC link printed in the launcher. Choose **Host duel**.
+3. On the other device, scan the room QR code with its camera and tap **Join room**. Or enter the displayed Wi-Fi address in its browser, choose **Join duel** and enter the six digits. Room codes only work in the local game. Each player chooses the same format, selects a deck and taps **Ready to duel**.
+4. When finished, press **Ctrl+C** in the launcher. To host again, reopen the command file. Re-download and extract a new kit for a new game version.
 
-Keep both tabs open. The invite and reply contain connection details. The browsers use a direct ordered WebRTC data channel with no external signaling, STUN or TURN servers. This is for nearby play. Direct links can fail on guest networks, isolated hotspots and browsers that restrict local connections. There is no automatic internet relay.
+If you see several network addresses in the room, try another from the list. Avoid guest Wi-Fi or networks that block local devices. Make sure the phone can load the printed address in its browser. A link starting with `127.0.0.1` is only for the PC itself. If the PC lists no private address, check home Wi-Fi and restart the launcher.
 
-### Six-digit Wi-Fi rooms
+On Mac, Linux or other CPUs use Node.js 22 or newer and run `node local-host.mjs` from the extracted folder. From a checkout run `npm ci` then `npm run lan`. A local build uses installed Node.js by default. GitHub Actions and `npm run build -- --windows` include the official Windows x64 executable and license after checking the pinned Node.js archive digest. Use `DUEL_NODE_ZIP` for a local copy of that archive. Packaging uses zip and unzip on Linux or PowerShell and tar on Windows.
 
-1. Download the [local host kit](https://Owningturtle287.github.io/Yu-Gi-Oh-Custom-Dueling/Duel-Atlas-LAN.zip) and extract it on a computer running Node.js 22 or newer. Run `node local-host.mjs` there or open **Start Duel Atlas.cmd** on Windows. The kit needs no npm install. From a source checkout use `npm ci`, then `npm run lan`. Building the kit uses the system zip utility or Windows PowerShell.
-2. Open the **same printed Wi-Fi address** in both browsers. Choose **Host duel** on one, then **Join duel** on the other. Enter the six digits or use the room link. Select decks, then ready up.
-3. Leave the launcher running. Stop it with Ctrl+C. A home router can run the launcher only if it supports Node.js and the game files. An ordinary router can simply provide the Wi-Fi.
+The launcher serves the game and carries room messages over plain HTTP on all IPv4 interfaces (default port 4173, override with `PORT`). Room connections use loopback and private IPv4 addresses. Keep this on a trusted home network. Do not forward ports to the internet. QR codes are generated locally. Rules and cards are bundled. Online artwork remains optional. Decks and preferences belong to each site address. Use deck backup export and import to move decks.
 
-Use a **trusted private network**. The optional server listens on all IPv4 interfaces on port 4173 (override with `PORT`). It serves the game and forwards room messages over plain HTTP. Do not forward this port to the internet. Both devices must reach the launcher. The card pack and rules are included. Art may load from the existing online image source. Decks and preferences belong to each site address. Use deck backup export and import to move them.
+### Direct link without a PC
+
+Select **Use a direct link without a PC** in the public game. Choose **Host duel**, send a private invite and leave the tab open. The second player opens the invite and creates a reply. The host pastes it in the original tab and chooses **Connect**. The guest sees a two-minute waiting period and the host sees a 30-second connection check. Both games show a confirmation when linked. If pairing fails, switch to the PC kit.
+
+Use the same version, format and home network. The invite and reply contain connection details. The browsers use an ordered WebRTC data channel without external signaling, STUN or TURN servers. Some browsers and routers block direct connections. No internet relay is provided.
 
 Both modes use one rules engine on the host player's device. It checks deck legality and each command. Both hands appear at the bottom of their respective screens. The guest receives a filtered view. The host has both deck lists and the full match in memory, so play with someone you trust. There is no ranked play or anti-cheat. Each game starts at 8,000 LP with a random first player. Choose **Play again** after a result to change decks without reconnecting. Leaving, refreshing or losing the link ends the session. Solo saves are separate.
 

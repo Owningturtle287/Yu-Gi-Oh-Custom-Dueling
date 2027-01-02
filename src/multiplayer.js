@@ -45,7 +45,9 @@ export function createMultiplayer(options){
   const lan=!!document.querySelector('meta[name="duel-lan"]');
   let active=false,mode,stage,host,code,signal,input,notice,selected='',transport,arena,game;
   let catalogRequest,epoch=0,heartbeat,lastSeen,ready,remoteReady,deck,remoteDeck,cards,index,format,linked,round,starting;
-  const label=()=>mode==='lan'?'Wi-Fi room':'Direct link';
+  let pairingTimer,deadline,statusText,linkIndex;
+  const label=()=>mode==='direct'?'Direct link':lan?'Wi-Fi room':'Home network';
+  const kit='<a class="peer-kit" href="./Duel-Atlas-LAN.zip" download>Download LAN kit for PC ↓</a>';
   const $=selector=>main.querySelector(selector);
   const button=(action,text,primary=false)=>`<button data-net="${action}" class="${primary?'primary':''}">${text}</button>`;
   function clearArena(){
@@ -54,14 +56,19 @@ export function createMultiplayer(options){
     if(modal.open)closeDialog();
   }
   function dispose(){
-    epoch++;clearInterval(heartbeat);
+    epoch++;clearInterval(heartbeat);clearInterval(pairingTimer);
     linked=false;starting=false;
     transport?.close();transport=null;
     clearArena();
   }
   function reset(message='',prefill=''){
     dispose();
-    mode=lan?'lan':'direct';format=getFormat();
+    mode=lan?'lan':'guide';format=getFormat();
+    linkIndex=0;statusText='';deadline=0;
+    if(!lan&&roomCode.test(prefill)){
+      message='This code belongs to the local game. Scan the host’s QR code or open the Wi-Fi address on their screen.';
+      prefill='';
+    }
     signal='';code='';input=prefill;notice=message;host=false;
     if(prefill.startsWith('DA1-'))mode='direct';
     stage=prefill?'join':'home';
@@ -75,6 +82,25 @@ export function createMultiplayer(options){
     notice=message;
     const el=$('#peer-notice');
     if(el){el.textContent=message;el.hidden=!message;}
+  }
+  function updateProgress(){
+    const seconds=$('#pair-seconds');
+    if(seconds)seconds.textContent=Math.max(0,Math.ceil((deadline-Date.now())/1000))+'s';
+    const text=$('#pair-text');
+    if(text&&statusText&&text.textContent!==statusText)text.textContent=statusText;
+  }
+  function countdown(seconds,message,expired){
+    clearInterval(pairingTimer);
+    deadline=Date.now()+seconds*1000;statusText=message;
+    pairingTimer=setInterval(()=>{
+      if(Date.now()>=deadline){fail(expired);return;}
+      updateProgress();
+    },1000);
+    updateProgress();
+  }
+  function progress(text){
+    return `<div class="peer-progress"><i></i><span id="pair-text" role="status">${esc(text||statusText)}</span>
+      ${deadline?'<b id="pair-seconds" aria-hidden="true"></b>':''}</div>`;
   }
   function selectedDeck(){
     return selected?getDecks().find(d=>d.id===selected):null;
@@ -91,22 +117,48 @@ export function createMultiplayer(options){
         `<textarea id="room-code" rows="2" maxlength="33000" spellcheck="false" autocapitalize="off" placeholder="Paste here" required>${esc(input)}</textarea>`}
       <button type="submit" class="primary">${text} →</button></form>`;
   }
+  function setup(){
+    return `<div class="peer-setup">
+      <section><h2>${icon('solo')} On the Windows PC</h2>
+        <ol><li>Download the kit and choose <b>Extract All</b>.</li>
+        <li>Open <b>Start Duel Atlas.cmd</b>. Leave the window open.</li>
+        <li>Choose <b>Host duel</b> in the local game that opens.</li></ol>
+        ${kit}</section>
+      <section><h2>${icon('people')} On the other device</h2>
+        <p>Join the same home Wi-Fi. Scan the room QR code with your camera and tap <b>Join room</b>.</p>
+        <p>Or open the Wi-Fi address shown by the host, choose <b>Join duel</b> and enter the six digits.</p>
+        ${button('mode','Use a direct link without a PC')}</section>
+      </div>`;
+  }
+  function roomDetails(){
+    const links=transport.links,link=links[linkIndex];
+    const codeBlock=`<div><small>ROOM CODE</small><strong class="peer-number">${code}</strong></div>`;
+    if(!link)return `<div class="peer-pair">${codeBlock}${progress('Waiting for the other player…')}
+      <p>No home address found. Connect the PC to home Wi-Fi and restart the launcher. If you know its Wi-Fi address, open it on the other device and choose Join duel.</p></div>`;
+    return `<div class="peer-share-room"><div class="peer-qr">
+        <img src="${esc(link.image)}" alt="Scan to open this room on the other device">
+        <strong>Scan to join</strong></div>
+      <div class="peer-pair">${codeBlock}
+        <small>Or open this address, choose Join duel and enter the code.</small>
+        ${links.length>1?`<select id="peer-address" aria-label="Choose the PC’s Wi-Fi address">${links.map((l,i)=>`<option value="${i}" ${i===linkIndex?'selected':''}>${esc(l.base)}</option>`).join('')}</select>`:
+          `<strong class="peer-address">${esc(link.base)}</strong>`}
+        ${button('copy','Copy room link')}
+      </div></div>${progress('Waiting for the other player…')}`;
+  }
   function instructions(){
     if(stage==='home')return `<div class="peer-start">
-      <button data-net="host">${icon('solo')}<span><strong>Host duel</strong><small>${mode==='lan'?'Create a six-digit room code':'Create an invite on this device'}</small></span><b>→</b></button>
+      <button data-net="host">${icon('solo')}<span><strong>Host duel</strong><small>${mode==='lan'?'Show a QR code and six digits':'Create an invite on this device'}</small></span><b>→</b></button>
       <button data-net="join">${icon('people')}<span><strong>Join duel</strong><small>${mode==='lan'?'Enter the host’s room code':'Paste the host’s invite'}</small></span><b>→</b></button>
       </div>`;
-    if(stage==='busy')return '<p role="status">Preparing the link…</p>';
-    if(stage==='joining')return '<p role="status">Connecting to the other player…</p>';
-    if(stage==='code')return `<div class="peer-pair"><div><small>ROOM CODE</small><strong class="peer-number">${code}</strong></div>
-      <p>On the other device, open this same local address and choose <b>Join duel</b>. Keep this tab open.</p>
-      ${location.hostname==='localhost'||location.hostname==='127.0.0.1'?'<small>Use the Wi-Fi address printed by the launcher on the other device.</small>':button('copy','Copy room link')}</div>`;
+    if(stage==='busy')return progress(mode==='lan'?'Opening the Wi-Fi room…':'Preparing a direct link…');
+    if(stage==='joining')return progress();
+    if(stage==='code')return roomDetails();
     if(stage==='join')return mode==='lan'?inputBox('Six-digit room code','connect','Join room',true):
       inputBox('1 · Paste the invite or invite link','connect','Create reply');
     if(stage==='invite')return `<div class="peer-exchange">${signalPanel('1 · Send your invite',signal,'Keep this tab open. Your opponent will send a reply.')}
       ${inputBox('2 · Paste their reply','accept','Connect')}</div>`;
-    if(stage==='reply')return signalPanel('2 · Send this reply back',signal,'Stay here. The host pastes this reply and taps Connect.');
-    if(stage==='ready')return `<div class="peer-pair">
+    if(stage==='reply')return signalPanel('2 · Send this reply back',signal,'Keep this tab open. The host must paste your reply and tap Connect.')+progress();
+    if(stage==='ready')return `<div class="peer-pair"><strong class="peer-linked" role="status">Connected · Both players are here</strong>
       <div class="peer-seats"><span>${host?'Host':'Guest'} · You <b>${ready?'Ready':'Choosing'}</b></span>
       <span>${host?'Guest':'Host'} · Rival <b>${remoteReady?'Ready':'Choosing'}</b></span></div>
       ${ready?'<p role="status">'+(remoteReady?'Dealing cards…':'Waiting for your opponent to get ready…')+'</p>':button('ready','Ready to duel',true)}
@@ -115,13 +167,13 @@ export function createMultiplayer(options){
   }
   function draw(){
     if(!active||arena)return;
-    const initial=stage==='home',name=format==='edison'?'Edison':'Lab';
+    const initial=stage==='home',guide=mode==='guide',name=format==='edison'?'Edison':'Lab';
     main.innerHTML=`<section class="screen peer-room" aria-label="Multiplayer">
       <header><div><span class="eyebrow">MULTIPLAYER · ${esc(label().toUpperCase())}</span>
-      <h1>${initial?'Local duel':stage==='ready'?'Duel lobby':host?'Host duel':'Join duel'}</h1></div>
+      <h1>${guide?'Play over Wi-Fi':initial?mode==='direct'?'Direct link':'Local duel':stage==='ready'?'Duel lobby':host?'Host duel':'Join duel'}</h1></div>
       <div class="peer-actions">${!initial?button('back',linked?'Leave':'Cancel'):''}${button('help','How to play')}</div></header>
       <p id="peer-notice" role="alert" ${notice?'':'hidden'}>${esc(notice)}</p>
-      <div class="peer-content">
+      ${guide?setup():`<div class="peer-content">
         <aside class="peer-deck">
           <div class="peer-deck-title">${icon('deck')}<strong>Your deck</strong><span>${name}</span></div>
           <label for="peer-deck">Deck source</label>
@@ -131,26 +183,30 @@ export function createMultiplayer(options){
           ${initial?'<button data-action="format">Change format</button>':''}
         </aside>
         <div class="peer-connect">${instructions()}
-        ${initial?`<p>${mode==='lan'?'Both players open the same launcher address. Use trusted Wi-Fi only.':'Connect on the same Wi-Fi or hotspot. Exchange one invite and one reply, then play directly.'}</p>
-          ${lan?button('mode',mode==='lan'?'Use a direct invite':'Use a room code'):button('help-lan','Prefer a short room code?')}</div>`:'</div>'}
-      </div>
+        ${initial?`<p>${mode==='lan'?'Use the same home Wi-Fi and keep the PC launcher open.':'Exchange an invite and a reply on the same network. Some browsers and routers block direct connections.'}</p>
+          ${button('mode',mode==='lan'?'Use a direct link':'Back to Wi-Fi rooms')}`:''}</div>
+      </div>`}
     </section>`;
+    if(guide)return;
+    const address=$('#peer-address');
+    if(address)address.onchange=()=>{linkIndex=Number(address.value);draw();};
+    updateProgress();
     const select=$('#peer-deck');
     select.onchange=()=>{selected=select.value;input=$('#room-code')?.value||'';notice='';draw();};
     const form=$('#peer-form');
     if(form)form.onsubmit=e=>{e.preventDefault();input=$('#room-code').value.trim();interact(form.dataset.submit);};
     const output=$('#peer-output');if(output)output.onclick=()=>output.select();
   }
-  function help(local=false){
-    showDialog(`${dialogHeader(local?'Wi-Fi rooms':'Play on two devices')}
-      ${!local?`<h3>Direct invite</h3>
-        <p>Join the same Wi-Fi or personal hotspot. The host sends an invite. The guest opens it or pastes it under Join duel, then sends the reply back. Paste the reply on the original host tab. Both players tap Ready.</p>
-        <p>Keep your codes private. They contain network connection details. If direct pairing fails, allow local network access or use a Wi-Fi room.</p>`:''}
-      <h3>Local host · six-digit codes</h3>
-      <p>On a computer with Node.js 22 or newer, extract the host kit and run <code>node local-host.mjs</code> in that folder. Windows users can open <b>Start Duel Atlas.cmd</b>.</p>
-      <p>Open the printed Wi-Fi address on both devices. Select Host duel on one and Join duel on the other. Use trusted home Wi-Fi only. The local address uses HTTP. Keep the launcher open and avoid port forwarding.</p>
-      <p>Decks are saved by site. Export and import a deck backup to move it to a local address.</p>
-      ${lan?'':'<a class="peer-kit" href="./Duel-Atlas-LAN.zip" download>Download local host kit ↓</a>'}
+  function help(){
+    showDialog(`${dialogHeader('Play on two devices')}
+      <h3>Home Wi-Fi · recommended</h3>
+      <p>On a Windows x64 PC, download the LAN kit, choose Extract All and double-click <b>Start Duel Atlas.cmd</b>. The release includes Node.js. Allow access on private networks only. Keep this window open.</p>
+      <p>If the game does not open, use the PC link printed in the window. On Mac or Linux, install Node.js 22+ and run <code>node local-host.mjs</code> in the extracted folder.</p>
+      ${lan?'':kit}
+      <p>Choose Host duel. The other player scans the QR code or opens the Wi-Fi address on that screen. If it fails, try another listed address. Avoid guest Wi-Fi. Both players choose the same format and tap Ready to duel.</p>
+      <p>The room uses local HTTP. Use trusted Wi-Fi and avoid port forwarding. Press Ctrl+C in the launcher to stop. Decks are saved by site. Export and import a deck backup to move it.</p>
+      <h3>Direct link · without a PC</h3>
+      <p>The host sends an invite. The guest opens it and creates a reply. The host pastes the reply in the original tab and taps Connect. Keep both tabs open. Pairing details are private. If the browsers cannot connect, start a Wi-Fi room on a PC.</p>
       <button data-action="close">Done</button>`,'peer-help');
   }
   function send(frame){transport?.send(frame);}
@@ -159,6 +215,8 @@ export function createMultiplayer(options){
       lost:message=>{if(active&&epoch===id)fail(message);},
       open:()=>{
         if(!active||epoch!==id)return;
+        countdown(12,'Link open. Checking the other game…','The other game did not answer. Reopen the room on both devices.');
+        stage='joining';draw();
         lastSeen=Date.now();
         send({type:'hello',version:VERSION,host,format});
         heartbeat=setInterval(()=>{
@@ -216,6 +274,7 @@ export function createMultiplayer(options){
     if(frame.type==='hello'&&!linked){
       if(frame.host===host||frame.version!==VERSION){fail('Both players need the same game version. Refresh both devices.');return;}
       if(frame.format!==format){fail('Different formats. Choose the same format on both devices, then reconnect.');return;}
+      clearInterval(pairingTimer);deadline=0;statusText='';
       linked=true;stage='ready';notice='';draw();return;
     }
     if(!linked)throw Error('Expected handshake.');
@@ -259,10 +318,10 @@ export function createMultiplayer(options){
     if(!active)return;
     notice='';
     if(action==='back'){if(linked)leavePrompt();else reset();return;}
-    if(action==='help'||action==='help-lan'){help(action==='help-lan');return;}
-    if(action==='mode'){mode=mode==='lan'?'direct':'lan';draw();return;}
+    if(action==='help'){help();return;}
+    if(action==='mode'){mode=mode==='direct'?(lan?'lan':'guide'):'direct';draw();return;}
     if(action==='join'){host=false;stage='join';draw();$('#room-code').focus();return;}
-    if(action==='copy'){await copy(stage==='code'?linkTo(code):signal);return;}
+    if(action==='copy'){await copy(stage==='code'?transport.links[linkIndex].url:signal);return;}
     if(action==='share'){try{await navigator.share({text:signal});}catch(e){if(e.name!=='AbortError')await copy(signal);}return;}
     if(action==='ready'){
       const current=epoch;
@@ -287,7 +346,11 @@ export function createMultiplayer(options){
         if(submit.disabled)return;
         submit.disabled=true;
         await transport.accept(input);
-        if(epoch===id&&!linked){stage='joining';draw();}
+        if(epoch===id&&!linked&&stage==='invite'){
+          stage='joining';
+          countdown(30,'Reply accepted. Connecting to your opponent…','Direct connection timed out. Use a Wi-Fi room or start a fresh invite.');
+          draw();
+        }
         return;
       }
       if(!['host','connect'].includes(action))return;
@@ -297,6 +360,7 @@ export function createMultiplayer(options){
         const t=await roomLink(host?null:input,callbacks(id));
         if(id!==epoch){t.close();return;}
         transport=t;code=t.code;stage=host?'code':'joining';
+        if(!host)countdown(18,'Joining the local room…','No answer from the host. Check that the game and launcher are open.');
       }else{
         transport=directLink(callbacks(id));
         if(host){
@@ -306,15 +370,18 @@ export function createMultiplayer(options){
         }else{
           const reply=await transport.reply(input);
           if(id!==epoch)return;
+          if(linked||stage==='joining')return;
           signal=reply;stage='reply';
+          countdown(120,'Waiting for the host to connect…','No confirmation from the host. Try a Wi-Fi room or ask for a fresh invite.');
         }
       }
       if(!linked)draw();
     }catch(e){
       if(epoch!==id)return;
       if(action==='accept'){draw();report('Check your reply. Paste the complete reply from the second device.');return;}
-      reset(e.name==='TypeError'?'Cannot reach the local host. Check your Wi-Fi.':e.message);
-      if(action==='connect'){stage='join';draw();$('#room-code').focus();}
+      const previous=mode;
+      reset(e.name==='TypeError'?'Connection failed. Check Wi-Fi and try a fresh room.':e.message);
+      if(action==='connect'&&previous==='lan'){stage='join';draw();$('#room-code').focus();}
     }
   }
   main.addEventListener('click',event=>{

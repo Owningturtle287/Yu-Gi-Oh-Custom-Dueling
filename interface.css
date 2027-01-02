@@ -424,3 +424,59 @@ html:not(.duel-playing) .home .home-grid .peer-launch {
   .peer-room .peer-deck-title strong { font-size:14px }
   .peer-room .peer-actions { flex-wrap:wrap }
 }
+
+/* Home Wi-Fi setup and pairing */
+.peer-setup,.peer-share-room { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:clamp(12px,1.8vw,30px) }
+.peer-setup { margin-bottom:auto }
+.peer-setup section {
+  display:flex; flex-direction:column; gap:1em; border:1px solid #b29e6566; background:linear-gradient(143deg,#253d36,#132620);
+  border-radius:16px; padding:clamp(14px,2vw,30px); box-shadow:0 10px 24px #04120f33
+}
+.peer-setup section:first-child { border-color:#d2b67588; background:linear-gradient(136deg,#314d3d,#162a24) }
+.peer-setup h2 { margin:0; font:normal 1.4em/1.18 Georgia,serif; color:#f4dc9f; display:flex; align-items:center; gap:.45em }
+.peer-setup h2 svg { width:1em; height:1em }
+.peer-setup ol { color:#dae5d8; margin:0; padding-left:1.5em; line-height:1.4; font-size:.95em }
+.peer-setup li+li { margin-top:.6em }
+.peer-setup li::marker { color:#e9cc88; font-weight:bold }
+.peer-setup button,.peer-setup .peer-kit { margin-top:auto }
+.peer-setup .peer-kit {
+  color:#102619; background:linear-gradient(#f0daa1,#d8b774); display:grid; place-items:center;
+  font-weight:700; border-radius:10px; min-height:44px; padding:8px; text-decoration:none; font-size:.95em
+}
+.peer-setup .peer-kit:is(:hover,:focus-visible) { outline:2px solid #f8e6b4; outline-offset:2px }
+.peer-share-room { grid-template-columns:minmax(0,2fr) minmax(0,3fr); align-items:center }
+.peer-qr { display:grid; justify-items:center; gap:.5em; color:#f1d69b }
+.peer-qr img { width:min(100%,208px); aspect-ratio:1; image-rendering:pixelated; border-radius:6px }
+.peer-share-room .peer-address { font-size:.93em; color:#e4d7b0; overflow-wrap:anywhere; user-select:all }
+.peer-share-room select { font-size:.92em }
+.peer-progress,.peer-linked { color:#b3eccb; display:flex; align-items:center; gap:10px; font-size:.92em; line-height:1.35 }
+.peer-progress i { width:.85em; height:.85em; flex:none; border:2px solid #a5d4b77a; border-top-color:#ffe097; border-radius:50% }
+.peer-progress b { margin-left:auto; font-variant-numeric:tabular-nums }
+@media (prefers-reduced-motion:no-preference) {
+  html:not([data-motion=reduced]) .peer-progress i { animation:peer-spinner 1s linear infinite }
+}
+@keyframes peer-spinner { to {transform:rotate(360deg)} }
+@media (max-height:540px),(max-width:540px) {
+  .peer-setup,.peer-share-room { gap:9px }
+  .peer-setup section { gap:9px; padding:12px }
+  .peer-setup li+li { margin-top:4px }
+  .peer-setup .peer-kit { min-height:36px }
+  .peer-qr img { max-width:166px }
+  .peer-setup h2 { font-size:1.3em }
+  .peer-share-room .peer-number { font-size:1.6em }
+}
+@media (max-height:365px),(max-width:365px) {
+  .peer-setup section { padding:8px; gap:7px }
+  .peer-setup h2 { font-size:1.15em }
+  .peer-setup ol,.peer-setup p { font-size:11.6px }
+  .peer-share-room { gap:6px }
+  .peer-share-room .peer-address,.peer-share-room select { font-size:11px }
+}
+@media (max-height:365px),(max-width:365px) {
+  .peer-content:has(.peer-share-room) { grid-template-columns:minmax(0,1fr) minmax(0,2.35fr) }
+  .peer-content:has(.peer-share-room) .peer-deck-title { flex-wrap:wrap }
+  .peer-room .peer-share-room select { padding:3px; min-height:32px }
+  .peer-room .peer-share-room button { min-height:32px }
+  .peer-room .peer-share-room .peer-pair { gap:4px }
+  .peer-room .peer-connect:has(.peer-share-room) { padding:7px }
+}

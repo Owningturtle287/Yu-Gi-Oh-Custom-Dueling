@@ -1,5 +1,11 @@
 # Duel Atlas changelog
 
+## 0.9.1 · 2027-01-02
+
+- Made home Wi-Fi the first option in Multiplayer. The release ZIP includes the Windows x64 runtime and a launcher that opens the local game.
+- Added a scannable room link, six-digit fallback and a choice of home network addresses for PCs with multiple adapters. QR codes are generated on the PC.
+- Added visible waiting states, timeouts and connection confirmation for both players. Direct invites remain available for devices without a PC.
+
 ## 0.9.0 · 2027-01-02
 
 - Added local two-player duels across phone, tablet and desktop browsers. Exchange a direct invite and reply on the same network. Either player can host.
