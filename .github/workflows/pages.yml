@@ -39,13 +39,53 @@ jobs:
           retention-days: 7
       - run: npm run build
       - run: npm run test:offline
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lan-kit
+          path: dist/Duel-Atlas-LAN.zip
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
       - uses: actions/upload-pages-artifact@v4
         if: github.event_name != 'pull_request'
         with:
           path: dist
+  windows-host:
+    needs: test-build
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lan-kit
+      - name: Launch the published kit and open a Wi-Fi room
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath Duel-Atlas-LAN.zip -DestinationPath 'Duel Atlas'
+          Set-Location 'Duel Atlas'
+          if (!(Test-Path 'runtime/node.exe') -or !(Test-Path 'runtime/LICENSE')) { throw 'Missing runtime' }
+          $env:PORT = '49172'
+          $url = "http://127.0.0.1:$env:PORT"
+          $hostProcess = Start-Process -FilePath $env:ComSpec -ArgumentList '/d /c call "Start Duel Atlas.cmd"' -PassThru
+          try {
+            $page = $null
+            for ($n=0; $n -lt 12; $n++) {
+              try { $page = Invoke-WebRequest "$url/" -TimeoutSec 3; break }
+              catch { Start-Sleep -Seconds 1 }
+            }
+            if ($page.Content -notmatch 'name="duel-lan"') { throw 'Launcher did not serve the local game' }
+            $room = Invoke-RestMethod "$url/_duel/create" -Method Post -ContentType 'application/json' -Body '{}'
+            if ($room.code -notmatch '^[0-9]{6}$') { throw 'Missing room code' }
+            $request = @{code=$room.code} | ConvertTo-Json
+            $guest = Invoke-RestMethod "$url/_duel/join" -Method Post -ContentType 'application/json' -Body $request
+            if ($guest.code -ne $room.code -or $guest.token -eq $room.token) { throw 'Join failed' }
+            Write-Output 'Windows launcher served the game and accepted two players.'
+          } finally {
+            if (!$hostProcess.HasExited) { taskkill.exe /PID $hostProcess.Id /T /F }
+          }
   deploy:
     if: github.event_name != 'pull_request'
-    needs: test-build
+    needs: [test-build, windows-host]
     runs-on: ubuntu-latest
     permissions:
       pages: write

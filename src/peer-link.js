@@ -24,14 +24,14 @@ export function readSignal(input,type){
 export function directLink({open,receive,lost}){
   if(!globalThis.RTCPeerConnection)throw Error('This browser cannot start a direct link. Use the local host option on home Wi-Fi.');
   const pc=new RTCPeerConnection({iceServers:[]});
-  let channel,buffer='',closed=false,grace,timeout;
+  let channel,buffer='',closed=false,grace;
   function close(){
-    closed=true;clearTimeout(grace);clearTimeout(timeout);
+    closed=true;clearTimeout(grace);
     channel?.close();pc.close();
   }
   function fail(){
     if(closed)return;
-    close();lost('Direct link ended. Keep both games open on the same Wi-Fi, or try a local room.');
+    close();lost('The direct link failed. Try a Wi-Fi room on the same home network. Both players need a fresh link to retry.');
   }
   function watch(){
     clearTimeout(grace);
@@ -46,7 +46,7 @@ export function directLink({open,receive,lost}){
     let connected=false;
     const connect=()=>{
       if(closed||connected)return;
-      connected=true;clearTimeout(timeout);open();
+      connected=true;open();
     };
     data.onopen=connect;
     data.onmessage=e=>{
@@ -86,7 +86,6 @@ export function directLink({open,receive,lost}){
     },
     async accept(input){
       await pc.setRemoteDescription(readSignal(input,'answer'));
-      if(channel?.readyState!=='open')timeout=setTimeout(fail,30000);
     },
     send(frame){
       if(closed||channel?.readyState!=='open')return fail();
@@ -136,7 +135,7 @@ export async function roomLink(code,{open,receive,lost}){
       else fail();
     }catch{fail();}
   };
-  return {code:room.code,close,send(frame){
+  return {code:room.code,links:room.links||[],close,send(frame){
     sending=sending.then(()=>{if(!closed)return post('send',{...auth,frame});}).catch(fail);
   }};
 }

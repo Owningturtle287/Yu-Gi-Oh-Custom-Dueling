@@ -16,7 +16,7 @@ const browser=await (safari?webkit:chromium).launch(safari?{}:{
   executablePath:process.env.CHROMIUM_PATH,
   args:['--disable-features=WebRtcHideLocalIpsWithMdns']
 });
-const server=localHost('dist');
+const server=localHost('dist',{addresses:()=>['192.168.1.23','10.0.1.1']});
 server.listen(0,'127.0.0.1');
 await once(server,'listening');
 const origin='http://127.0.0.1:'+server.address().port+'/';
@@ -39,6 +39,10 @@ async function device(phone,direct){
   await page.route('https://**/*',route=>route.abort());
   if(direct)await page.route(origin,route=>route.fulfill({path:'dist/index.html',contentType:'text/html'}));
   await page.goto(origin+'#multiplayer',{waitUntil:'domcontentloaded'});
+  if(direct){
+    await page.waitForSelector('.peer-setup .peer-kit');
+    await page.click('[data-net=mode]');
+  }
   await page.waitForSelector('[data-net=host]');
   return page;
 }
@@ -54,17 +58,32 @@ async function play(direct){
       await guest.waitForSelector('#room-code');
     }else{
       assert.match(invite,/^\d{6}$/);
+      assert.match(await host.textContent('#pair-text'),/Waiting/);
+      await host.waitForFunction(()=>document.querySelector('.peer-qr img')?.naturalWidth>100);
+      const address=host.locator('#peer-address');
+      assert.match(await address.locator('option:checked').textContent(),/192\.168\.1\.23/);
+      await address.selectOption('1');
+      assert.match(await address.locator('option:checked').textContent(),/10\.0\.1\.1/);
       await guest.tap('[data-net=join]');
-      await guest.fill('#room-code',invite);
+      await guest.fill('#room-code','000000');
+      await guest.click('#peer-form button');
+      await guest.waitForSelector('#peer-notice:visible');
+      // Follow the QR fragment on the test server. It fills the form without
+      // claiming a seat until the guest confirms.
+      await guest.goto(origin+'#multiplayer/'+invite);
+      await guest.waitForFunction(code=>document.querySelector('#room-code')?.value===code,invite);
     }
     await guest.click('#peer-form button');
     if(direct){
       const reply=await guest.locator('#peer-output').inputValue();
       assert.ok(reply.startsWith('DA1-'));
+      assert.match(await guest.textContent('#pair-text'),/Waiting for the host/);
+      assert.match(await guest.textContent('#pair-seconds'),/^[0-9]+s$/);
       await host.fill('#room-code',reply);
       await host.tap('#peer-form button');
     }
     for(const p of devices){
+      await p.waitForSelector('.peer-linked');
       await p.waitForSelector('[data-net=ready]');
       await p.selectOption('#peer-deck','local');
       await p.click('[data-net=ready]');
@@ -106,7 +125,7 @@ async function play(direct){
     await host.click('[data-duel=peer-leave]');
     await host.click('#peer-exit');
     await guest.waitForSelector('#peer-notice:visible');
-    for(const p of devices)await p.waitForSelector('[data-net=host]');
+    for(const p of devices)await p.waitForSelector(direct?'.peer-setup .peer-kit':'[data-net=host]');
     assert.deepEqual(errors,[]);
     console.log(direct?'Direct WebRTC':'Wi-Fi room','passed · two seats, hidden hand, both summons, turn, surrender, random rematch, leave.');
   }catch(error){
