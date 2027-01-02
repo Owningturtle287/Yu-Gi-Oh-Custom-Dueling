@@ -1,6 +1,6 @@
 {
   "name": "duel-atlas",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "description": "A mobile-first, static Yu-Gi-Oh! archive and local deck companion.",
@@ -9,6 +9,8 @@
     "pretest": "node scripts/prepare-runtime.mjs",
     "prebuild": "node scripts/prepare-runtime.mjs",
     "dev": "node scripts/serve.mjs",
+    "prelan": "npm run build",
+    "lan": "node scripts/local-host.mjs",
     "test": "node --test tests/*.test.js",
     "test:live": "node scripts/check-api.mjs",
     "pretest:audit": "node scripts/prepare-runtime.mjs",
@@ -21,7 +23,8 @@
     "tune:ai": "node scripts/tune-ai.mjs",
     "pretest:ui": "node scripts/prepare-runtime.mjs",
     "test:routes": "node scripts/check-deck-routes.mjs",
-    "test:offline": "node scripts/check-offline.mjs",
+    "test:offline": "node scripts/check-offline.mjs && npm run test:multiplayer",
+    "test:multiplayer": "node scripts/check-multiplayer.mjs",
     "test:drift": "node scripts/check-drift.mjs",
     "test:ui": "node scripts/check-menu-layout.mjs"
   },

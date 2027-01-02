@@ -1,8 +1,30 @@
-# Duel Atlas · v0.8.0
+# Duel Atlas · v0.9.0
 
-A mobile-first Yu-Gi-Oh! PWA with a full card archive, local deck workshop, and **Solo Duel · Edison and 2010 Lab**. The app is static HTML, CSS and ES-module JavaScript, with an offline synchronous WebAssembly rules runtime. It needs no custom backend, account, duel server, WebRTC, or multiplayer service.
+A mobile-first Yu-Gi-Oh! PWA with a full card archive, local deck workshop, and solo or local two-player duels in **Edison and 2010 Lab**. The static app uses a bundled WebAssembly rules engine. Play without accounts or a third-party multiplayer service.
 
 Live app: https://Owningturtle287.github.io/Yu-Gi-Oh-Custom-Dueling/
+
+## Local multiplayer in 0.9.0
+
+**Direct invite** works from the published game. Put both devices on the same Wi-Fi or hotspot, allow local network access if asked and open Multiplayer. Use the same game version and format.
+
+1. Choose **Host duel** on either device. Copy or share the invite privately.
+2. Open the invite on the other device or paste it under **Join duel**. Select **Create reply** and send the reply back.
+3. Paste the reply in the original host tab and select **Connect**. Each player chooses a saved or random deck and taps **Ready to duel**.
+
+Keep both tabs open. The invite and reply contain connection details. The browsers use a direct ordered WebRTC data channel with no external signaling, STUN or TURN servers. This is for nearby play. Direct links can fail on guest networks, isolated hotspots and browsers that restrict local connections. There is no automatic internet relay.
+
+### Six-digit Wi-Fi rooms
+
+1. Download the [local host kit](https://Owningturtle287.github.io/Yu-Gi-Oh-Custom-Dueling/Duel-Atlas-LAN.zip) and extract it on a computer running Node.js 22 or newer. Run `node local-host.mjs` there or open **Start Duel Atlas.cmd** on Windows. The kit needs no npm install. From a source checkout use `npm ci`, then `npm run lan`. Building the kit uses the system zip utility or Windows PowerShell.
+2. Open the **same printed Wi-Fi address** in both browsers. Choose **Host duel** on one, then **Join duel** on the other. Enter the six digits or use the room link. Select decks, then ready up.
+3. Leave the launcher running. Stop it with Ctrl+C. A home router can run the launcher only if it supports Node.js and the game files. An ordinary router can simply provide the Wi-Fi.
+
+Use a **trusted private network**. The optional server listens on all IPv4 interfaces on port 4173 (override with `PORT`). It serves the game and forwards room messages over plain HTTP. Do not forward this port to the internet. Both devices must reach the launcher. The card pack and rules are included. Art may load from the existing online image source. Decks and preferences belong to each site address. Use deck backup export and import to move them.
+
+Both modes use one rules engine on the host player's device. It checks deck legality and each command. Both hands appear at the bottom of their respective screens. The guest receives a filtered view. The host has both deck lists and the full match in memory, so play with someone you trust. There is no ranked play or anti-cheat. Each game starts at 8,000 LP with a random first player. Choose **Play again** after a result to change decks without reconnecting. Leaving, refreshing or losing the link ends the session. Solo saves are separate.
+
+After building, run `npm run test:multiplayer` with Playwright Chromium installed. This checks a Wi-Fi room and a direct invite using separate desktop and touch profiles. Set `LAN_ONLY=1` in environments without a network interface.
 
 ## What changed in 0.8.0
 
@@ -172,7 +194,7 @@ The Lab catalog was built from 14,764 archive records, with 4,148 dated TCG reco
 
 Synchro Summons use the native core's exact material requirements, including named Tuners, Synchro Tuners and multiple-Tuner procedures. They do not consume the regular Normal Summon. Decks and year/set filters keep post-2010 cards out of Solo. Current errata and modern turn rules remain in use; this is not a historical 2010 banlist or priority emulator.
 
-Lab uses the pinned upstream core/card scripts and their current errata, modern turn rules (five opening cards; first player skips the first draw and Battle Phase; six-card hand limit), separate Field zones, three copies and no banlist. **This is an early functionality-testing release, not an exact historical tournament emulator.** Exhaustive card-combination certification is not claimed. AI combines bounded combat planning, resource evaluation and explicit card-intent hints with conservative fallbacks; it has no exhaustive combo library or full duel-tree search. Match sideboarding and multiplayer are unavailable. Historical text and ruling changes are specific to Edison. A live match stays in memory while navigating. Automatic checkpoints appear under Saved duels after a reload; Save & exit creates an explicit manual save. Recovery depends on available browser storage, and Exit duel discards the current checkpoint. Saved decks and settings persist locally.
+Lab uses the pinned upstream core/card scripts and their current errata, modern turn rules (five opening cards; first player skips the first draw and Battle Phase; six-card hand limit), separate Field zones, three copies and no banlist. **This is an early functionality-testing release, not an exact historical tournament emulator.** Exhaustive card-combination certification is not claimed. AI combines bounded combat planning, resource evaluation and explicit card-intent hints with conservative fallbacks; it has no exhaustive combo library or full duel-tree search. Match sideboarding is unavailable. Historical text and ruling changes are specific to Edison. A live Solo match stays in memory while navigating. Automatic checkpoints appear under Saved duels after a reload; Save & exit creates an explicit manual save. Recovery depends on available browser storage, and Exit duel discards the current checkpoint. Saved decks and settings persist locally.
 
 The old pure engine remains as a regression fixture; production Solo uses `native-engine.js`. No unsupported card is silently converted into a Normal Monster.
 

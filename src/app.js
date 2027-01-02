@@ -1,3 +1,5 @@
+import {createMultiplayer} from './multiplayer.js';
+import {deviceId} from './duel/verify.js';
 import {EDISON, FORMAT_KEY, edisonCatalog, edisonLimit, edisonStatus, restriction, edisonWarnings} from './duel/edison.js';
 import {installDisplay} from './display.js';
 import {compass} from './duel/arena-art.js';
@@ -44,6 +46,7 @@ function showFormat(){
 function setFormat(next){
   closeDialog();
   if(format===next)return;
+  if(multi.engaged()){toast('Leave the multiplayer room before changing formats.');return;}
   if(solo.hasLiveMatch()){toast('Save and exit the current duel to change formats.');return;}
   format=next;
   try{localStorage.setItem(FORMAT_KEY,format);}catch{toast('Format changed for this session only.');}
@@ -97,6 +100,11 @@ const solo = createSoloController({ main, modal, getSnapshot:()=>snapshot,getFor
     state.filters = { query: '', category: 'All', attribute: '', race: '', subtype: '', mechanic: '', spellTrapType: '', sort: 'az' };
     navigate('decks');
   })
+});
+const multi=createMultiplayer({
+  main,modal,getFormat:()=>format,getDecks:()=>state.decks,
+  getCatalog:async()=>{await prepareSolo();return format===EDISON?edisonCards:snapshot?.cards;},
+  showDialog,dialogHeader,closeDialog,toast
 });
 const sectionName = section => ({ main: 'Main', extra: 'Extra', side: 'Side' })[section];
 const imageURL = (card, small = false) => {
@@ -152,6 +160,17 @@ document.addEventListener('error', event => {
   }
 }, true);
 function navigate(route, focus = true) {
+  let prefill='';
+  if(route.startsWith('multiplayer/')){
+    prefill=route.slice('multiplayer/'.length,33012);
+    route='multiplayer';
+  }
+  if(multi.engaged()){
+    history.replaceState(null,'','#multiplayer');
+    if(route!=='multiplayer')multi.leavePrompt(()=>navigate(route,focus));
+    return;
+  }
+  multi.leave();
   homeShowcase?.destroy();
   solo.leave();
   $('#format-switch').textContent=formatLabel()+' ▾';
@@ -166,7 +185,7 @@ function navigate(route, focus = true) {
   if (state.route === 'home') renderHome();
   if (state.route === 'archive') renderArchive();
   if (state.route === 'decks') renderDeck();
-  if (state.route === 'multiplayer') renderMultiplayer();
+  if (state.route === 'multiplayer') multi.enter(prefill);
   if (state.route === 'solo') {solo.enter();prepareSolo();}
   if (['decks','archive'].includes(state.route)&&state.cardStatus==='loading')requestArchive();
   if (focus) main.focus({ preventScroll: true });
@@ -180,7 +199,7 @@ function renderHome() {
       <button class="launch-card solo-launch-card" data-route="solo">${icon('solo')}<span class="arrow" aria-hidden="true">${icon('open')}</span><span class="soon-label">PLAY SOLO</span><strong>Enter the arena</strong><small>${format===EDISON?'Edison · March limits':'2010 card pool · Modern rules'}</small><span class="arena-preview" aria-hidden="true">${compass}</span></button>
       <button class="launch-card archive-launch" data-route="archive">${icon('archive')}<span class="arrow" aria-hidden="true">${icon('open')}</span><strong>Card Archive</strong><small>Search cards and effects</small></button>
       <button class="launch-card" data-route="decks">${icon('deck')}<span class="arrow" aria-hidden="true">${icon('open')}</span><strong>Deck Builder</strong><small>Create and edit decks</small><span class="home-deck-fan" aria-hidden="true"><i></i><i></i><i></i></span></button>
-      <button class="launch-card coming" data-route="multiplayer">${icon('people')}<strong>Multiplayer</strong><span class="soon-label">COMING SOON</span></button>
+      <button class="launch-card peer-launch" data-route="multiplayer">${icon('people')}<strong>Multiplayer</strong><span class="soon-label">LOCAL DUEL →</span></button>
     </div></div>
   </section>`;
   homeShowcase=createShowcase(main.querySelector('.card-showcase'));
@@ -553,7 +572,7 @@ async function handleImport(file) {
       const parsed = JSON.parse(text);
       if (parsed.version === 1 && Array.isArray(parsed.decks)) {
         if (parsed.decks.length > 500) throw new Error('This backup contains too many decks.');
-        const copies = parsed.decks.map(value => ({ ...hydrateDeckDates(validateDeck(value), state.cardIndex), id: crypto.randomUUID() }));
+        const copies = parsed.decks.map(value => ({ ...hydrateDeckDates(validateDeck(value), state.cardIndex), id: deviceId() }));
         if (!copies.length) throw new Error('This backup contains no saved decks.');
         if (state.storageError) throw new Error('Browser storage is unavailable. Import a single-deck backup to edit it for this session.');
         confirmReplace(() => {
@@ -567,13 +586,10 @@ async function handleImport(file) {
       }
       imported = importJSON(text);
     }
-    imported.id = crypto.randomUUID();
+    imported.id = deviceId();
     confirmReplace(() => { state.draft = hydrateDeckDates(imported, state.cardIndex); state.dirty = true; state.section = 'main'; closeDialog(); navigate('decks'); toast('Deck imported. Tap Save deck to keep this copy.'); });
   } catch (error) { toast(error.message || 'This backup could not be imported.', true); }
   finally { $('#import-file').value = ''; }
-}
-function renderMultiplayer() {
-  main.innerHTML = `<section class="screen placeholder-screen" aria-label="Multiplayer coming soon"><div class="placeholder-art">${icon('people')}</div><span class="pill gold">COMING IN A LATER PHASE</span><h1>A duel. A direct connection.</h1><p>Direct peer-to-peer duels are planned, without requiring a dedicated game server. Practice against the local AI in Solo Duel while connections are being built.</p><div class="preview-panel"><div class="button-row"><button disabled>Create room</button><button disabled>Join room</button></div><label for="room-code">Room code · preview only<input id="room-code" placeholder="— — — — — —" maxlength="6" disabled aria-label="Room code preview, coming soon"></label><small>Rooms and connections are not active in v${VERSION}.</small></div><button class="primary" data-route="solo">Play Solo Duel</button><small class="muted">Functionality testing release · v${VERSION}</small></section>`;
 }
 let installPrompt;
 window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); installPrompt = event; });
@@ -601,7 +617,7 @@ function showSettings(inDuel=false) {
   display.bind();
 }
 function showAbout() {
-  showDialog(`${dialogHeader('About Duel Atlas')}<span class="pill gold">v${VERSION} · SOLO LAB</span><p>Explore the full archive, build local decks and play Solo with the supported ${ERA_YEAR} TCG pool. Multiplayer is coming later.</p><p>Edison uses the April 2010 card pool and historical rules. Lab keeps the modern rules option. Open Solo → Rules & cards for supported cards and limits.</p><p>Data and official card art: <a href="https://ygoprodeck.com/api-guide/" target="_blank" rel="noopener noreferrer">YGOPRODeck</a>. An independent fan app, unaffiliated with Konami. Card names and images belong to their rights holders; Duel Atlas branding is original.</p><p>Rules powered by <a href="https://github.com/n1xx1/ocgcore-wasm">ocgcore-wasm</a>, <a href="https://github.com/edo9300/ygopro-core">EDOPro</a> and <a href="https://github.com/ProjectIgnis/CardScripts">Project Ignis</a>. <a href="./assets/rules/THIRD_PARTY_NOTICES.md">Licenses & source</a>.</p><button data-action="close">Done</button>`, 'about-body');
+  showDialog(`${dialogHeader('About Duel Atlas')}<span class="pill gold">v${VERSION} · LOCAL PLAY</span><p>Explore the full archive, build local decks and play Solo with the supported ${ERA_YEAR} TCG pool. Multiplayer connects two devices on the same local network.</p><p>Edison uses the April 2010 card pool and historical rules. Lab keeps the modern rules option. Open Solo → Rules & cards for supported cards and limits.</p><p>Data and official card art: <a href="https://ygoprodeck.com/api-guide/" target="_blank" rel="noopener noreferrer">YGOPRODeck</a>. An independent fan app, unaffiliated with Konami. Card names and images belong to their rights holders; Duel Atlas branding is original.</p><p>Rules powered by <a href="https://github.com/n1xx1/ocgcore-wasm">ocgcore-wasm</a>, <a href="https://github.com/edo9300/ygopro-core">EDOPro</a> and <a href="https://github.com/ProjectIgnis/CardScripts">Project Ignis</a>. <a href="./assets/rules/THIRD_PARTY_NOTICES.md">Licenses & source</a>.</p><button data-action="close">Done</button>`, 'about-body');
 }
 
 const actions = {
@@ -634,7 +650,7 @@ const actions = {
  'export-json': () => download(exportJSON(state.draft), safeFilename() + '.json'),
  'export-ydk': () => download(exportYDK(state.draft), safeFilename() + '.ydk', 'text/plain'),
  import: () => $('#import-file').click(), install: showInstall, settings: ()=>showSettings(), about: showAbout,
- 'display-duel':()=>showSettings(true),'duel-settings':()=>solo.duelMenu(),
+ 'display-duel':()=>showSettings(true),'duel-settings':()=>multi.connected()?multi.duelMenu():solo.duelMenu(),
  fullscreen:()=>display.fullscreen(),
  'repair-pack':async()=>{
    const worker=(await navigator.serviceWorker?.getRegistration())?.active;
@@ -678,10 +694,10 @@ $('#app-menu').onclick = showMenu;
 $('#display-shortcut')?.addEventListener('click',()=>showSettings());
 $('#import-file').onchange = event => handleImport(event.target.files[0]);
 window.addEventListener('hashchange', () => { const route = location.hash.slice(1); if (route !== state.route) navigate(route); });
-window.addEventListener('beforeunload', event => { solo.persistRecovery();if (state.dirty||solo.hasLiveMatch()) { event.preventDefault(); event.returnValue = ''; } });
+window.addEventListener('beforeunload', event => { solo.persistRecovery();if (state.dirty||solo.hasLiveMatch()||multi.engaged()) { event.preventDefault(); event.returnValue = ''; } });
 document.querySelectorAll('[data-icon]').forEach(element => element.innerHTML = icon(element.dataset.icon));
 navigate(location.hash.slice(1) || 'home', false);
-if ('serviceWorker' in navigator) {
+if ('serviceWorker' in navigator&&!document.querySelector('meta[name=duel-lan]')) {
   navigator.serviceWorker.addEventListener?.('message',event=>{
     if(event.data?.type==='atlas-pack'&&!solo.hasLiveMatch()){
       toast(event.data.message);

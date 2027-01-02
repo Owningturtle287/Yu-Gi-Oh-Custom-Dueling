@@ -1,3 +1,4 @@
+import {deviceId} from './verify.js';
 import {edisonLimit} from './edison.js';
 import {cardIndex,coveredCodes,nativeCode,withArt} from './card-identity.js';
 import {cardCopyName,isExtra,normalizeCard} from '../core.js';
@@ -24,7 +25,7 @@ export function exportDuelRecovery(storage){
 // Read the original raw-storage export as well as the versioned IDB export.
 // Only matches made by the public Solo UI can be imported. Test-only initial
 // boards and opening hands are never accepted as device backups.
-export async function previewRecovery(text,{engine,cards,makeId=()=>crypto.randomUUID()}){
+export async function previewRecovery(text,{engine,cards,makeId=()=>deviceId()}){
   if(typeof text!=='string'||text.length>16000000)throw Error('Recovery backup exceeds 16 MB.');
   const data=JSON.parse(text),legacy=data?.version===undefined;
   if(!data||(!legacy&&data.version!==2))throw Error('Unsupported recovery backup version.');

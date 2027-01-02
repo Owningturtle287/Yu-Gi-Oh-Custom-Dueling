@@ -3,7 +3,7 @@ import {localRect} from './viewport.js';
 import {chainArtwork,paintChainRack} from './chain-art.js';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-const who=side=>side===0?'YOU':'AI';
+
 const number=value=>Math.abs(value).toLocaleString();
 // Use protocol events, never effect-text guesses or the net total of a chain.
 export function duelFeedback(previous,next){
@@ -32,7 +32,8 @@ export function flightGeometry(root,target){
  const to=r?{x:r.left+r.width/2,y:r.top+r.height/2}:from;
  return {from,to,mid:{x:(from.x+to.x)/2,y:(from.y+to.y)/2-22}};
 }
-export function createFeedbackPlayer({getRoot,getArena,hold=1000}={}){
+export function createFeedbackPlayer({getRoot,getArena,hold=1000,rival='AI'}={}){
+ const who=side=>side===0?'YOU':rival;
  let current=null;
  function cancel(){
   const run=current;if(!run)return;current=null;clearTimeout(run.timer);run.release?.();
