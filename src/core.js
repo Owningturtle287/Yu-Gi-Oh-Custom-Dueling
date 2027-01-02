@@ -1,8 +1,9 @@
+import {deviceId} from './duel/verify.js';
 import {nativeCode,limitName,cardIndex,withArt,reconcileDate} from './duel/card-identity.js';
 import { dateForBasis, cardReleaseDate, normalizeReleaseYear, releaseCutoff, releaseRangeFilter, availableInRange } from './era.js';
 import {MECHANICS,effectFlag,matchesMonsterFilters,matchesSpellTrapType} from './card-filters.js';
 export {MECHANICS} from './card-filters.js';
-export const VERSION = '0.8.0';
+export const VERSION = '0.9.0';
 export const SECTIONS = ['main', 'extra', 'side'];
 export const LIMITS = { main: 60, extra: 15, side: 15 };
 export const STORAGE_KEY = 'duel-atlas.decks.v1';
@@ -46,7 +47,7 @@ export function filterCards(cards, filters = {}) {
     return filters.sort === 'za' ? -compare : compare;
   });
 }
-export function createDeck(name = 'Untitled deck', id = globalThis.crypto.randomUUID()) {
+export function createDeck(name = 'Untitled deck', id = deviceId()) {
   return { id, name: validName(name), releaseYear: null, releaseStartYear:null, releaseBasis: 'tcg', mechanics: allMechanics(), sections: { main: [], extra: [], side: [] }, updatedAt: new Date().toISOString() };
 }
 export function validName(name) {

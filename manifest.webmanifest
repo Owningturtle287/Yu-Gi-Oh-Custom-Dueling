@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Duel Atlas — Yu-Gi-Oh! Companion",
   "short_name": "Duel Atlas",
-  "description": "Your pocket card archive, local deck workshop, and classic Solo Duel.",
+  "description": "Your pocket card archive, local deck workshop, and solo or local multiplayer duels.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -19,6 +19,7 @@
   "shortcuts": [
     { "name": "Card Archive", "url": "./#archive", "icons": [{ "src": "./assets/icon-192.png", "sizes": "192x192" }] },
     { "name": "Deck Builder", "url": "./#decks", "icons": [{ "src": "./assets/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Solo Duel · 2004 Lab", "url": "./#solo" }
+    { "name": "Solo Duel", "url": "./#solo" },
+    { "name": "Local multiplayer", "url": "./#multiplayer" }
   ]
 }

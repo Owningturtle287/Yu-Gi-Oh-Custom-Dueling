@@ -340,3 +340,87 @@ html[data-motion=reduced] *,html[data-motion=reduced] *::before,html[data-motion
   }
   #modal .response-settings .response-option span {font-size:12px; line-height:1.25}
 }
+
+/* Local duels */
+html:not(.duel-playing) .home .home-grid .peer-launch {
+  grid-column:1/-1; flex-direction:row; align-items:center; justify-content:flex-start; gap:10px;
+  padding:4px 14px; background:linear-gradient(110deg,#305442,#1b312b); border-color:#af9d66aa;
+}
+.home .home-grid .launch-card.peer-launch>svg { width:20px; height:20px; margin:0; position:static; color:#ddc07f; transform:none }
+.home .home-grid .launch-card.peer-launch strong { font-size:clamp(12px,1.25vw,17px); color:#f7e3b8 }
+.home .peer-launch .soon-label { position:static; margin-left:auto; font-size:10px; color:#acf2cb; border-color:#a4e8bb55; background:#223e34 }
+.screen.peer-room {
+  max-width:1160px; margin:auto; padding:clamp(12px,3.4vh,42px) 3%;
+  gap:clamp(10px,2.3vh,24px); overflow:auto; font-size:clamp(14px,1.2vw,18px); scrollbar-width:thin
+}
+.peer-room header,.peer-deck-title,.peer-actions,.peer-seats,.peer-seats span { display:flex; align-items:center; gap:10px }
+.peer-room header,.peer-seats span { justify-content:space-between }
+.peer-room header { margin-top:auto }
+.peer-room header .eyebrow { color:#c7b17b; font-size:.72em; letter-spacing:1.8px }
+.peer-room h1 { font:normal clamp(26px,3vw,44px)/1.15 Georgia,serif; color:#f5e1b1; margin:4px 0 0 }
+.peer-room #peer-notice { padding:10px; color:#ffdea8; background:#622d2466; border-left:3px solid #d89a67 }
+.peer-content,.peer-start,.peer-exchange,.peer-menu-grid {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:clamp(10px,1.3vw,18px)
+}
+.peer-content { grid-template-columns:minmax(0,1fr) minmax(0,2fr); margin-bottom:auto }
+.peer-room :is(.peer-deck,.peer-connect,.peer-signal,.peer-pair,form) {
+  min-width:0; display:flex; flex-direction:column; justify-content:center; gap:12px
+}
+.peer-room :is(.peer-deck,.peer-connect) {
+  background:linear-gradient(138deg,#2a4339,#152720); border:1px solid #bc9e5d63; border-radius:16px;
+  padding:clamp(14px,2.25vw,34px); box-shadow:0 12px 32px #030f0b40,inset 0 1px #ecd08629
+}
+.peer-room .peer-connect { background:radial-gradient(ellipse at 75% 10%,#35594455,transparent 85%),#12231f }
+.peer-room :is(p,small) { margin:0; line-height:1.44; color:#c5d3c6 }
+.peer-room p { font-size:.91em }
+.peer-room small { display:block; font-size:.85em }
+.peer-room label,.peer-deck-title span { font-size:.86em; font-weight:600; color:#e3cf99 }
+.peer-deck-title { margin-bottom:6px }
+.peer-deck-title strong,.peer-start strong { font:normal 1.45em/1.2 Georgia,serif; color:#ffecbd }
+.peer-deck-title span { margin-left:auto; color:#9ee4c5 }
+.peer-room svg { width:1.5em; height:1.5em; color:#dfc282 }
+.peer-room :is(textarea,input,select) {
+  resize:none; min-height:44px; width:100%; padding:10px; border:1px solid #ac9d7066; border-radius:9px;
+  color:#edf1e4; background:#0d1e1a; font-size:16px; line-height:1.35; user-select:text
+}
+.peer-room textarea { overflow-wrap:anywhere; word-break:break-all }
+.peer-room button,.peer-menu-grid button,.peer-help button:not(.icon-button) {
+  font-size:.94em; min-height:44px; padding:9px 15px; line-height:1.25; white-space:normal
+}
+.peer-room .peer-start button {
+  display:flex; align-items:flex-start; flex-direction:column; text-align:left; gap:12px; padding:18px; position:relative
+}
+.peer-start button b { position:absolute; top:16px; right:18px; font-size:1.25em; color:#bdd9b6 }
+.peer-start small { margin-top:5px }
+.peer-exchange { align-items:start }
+.peer-number,.peer-room input#room-code { display:block; font:600 2em/1.3 monospace; letter-spacing:.18em; color:#ffe19a }
+.peer-seats { flex-wrap:wrap }
+.peer-seats span { flex:1 0 auto; padding:12px; background:#0d1e1a; border-radius:9px; color:#e3cf99 }
+.peer-seats b,.peer-status { color:#abebc0; font-size:.87em }
+.peer-wait i { display:inline-block; width:7px; height:7px; background:#bceeca; border-radius:50%; margin-right:4px }
+#modal :is(.peer-help,.peer-confirm,.peer-menu) { display:grid; gap:14px; font-size:15px; padding:18px; overflow:auto; max-height:calc(var(--duel-vh,1vh) * 84) }
+#modal :is(.peer-help,.peer-menu,.peer-confirm) p { margin:0; line-height:1.45; color:#3c574a }
+#modal .peer-help h3 { margin:0; color:#69501c; font:normal 1.25em Georgia,serif }
+#modal .peer-kit { color:#196049; padding:10px 0; text-underline-offset:5px }
+@media (max-height:540px),(max-width:540px) {
+  .screen.peer-room { padding:6px 1%; font-size:13px; gap:7px }
+  .peer-room h1 { font-size:22px; margin:0 }
+  .peer-room header .eyebrow { font-size:9px }
+  .peer-room :is(.peer-deck,.peer-connect) { padding:10px }
+  .peer-room :is(.peer-deck,.peer-connect,.peer-signal,.peer-pair,form),.peer-content,.peer-start,.peer-exchange,.peer-actions { gap:7px }
+  .peer-deck-title { margin:0; gap:5px }
+  .peer-deck-title strong,.peer-start strong { font-size:1.24em }
+  .peer-room .peer-start button { padding:10px; gap:4px }
+  .peer-start button b { top:8px; right:10px }
+  .peer-room button,.peer-room :is(textarea,input,select) { min-height:36px; padding:6px 8px }
+  .peer-room select { font-size:13px }
+  .peer-room textarea { height:52px; font-size:16px }
+  .peer-room small { font-size:11.5px }
+  .peer-seats span { padding:8px }
+}
+@media (max-height:365px),(max-width:365px) {
+  .peer-deck-title svg,.peer-start small { display:none }
+  .peer-room .peer-start button { padding:7px }
+  .peer-room .peer-deck-title strong { font-size:14px }
+  .peer-room .peer-actions { flex-wrap:wrap }
+}

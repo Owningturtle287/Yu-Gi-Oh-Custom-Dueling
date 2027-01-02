@@ -1,5 +1,12 @@
 # Duel Atlas changelog
 
+## 0.9.0 · 2027-01-02
+
+- Added local two-player duels across phone, tablet and desktop browsers. Exchange a direct invite and reply on the same network. Either player can host.
+- Added an optional downloadable Wi-Fi host kit with six-digit rooms. One Node.js device serves the game and carries local messages. No outside matchmaking service is required.
+- Added saved or random decks, readiness indicators, legal move checks, player-relative fields, private hands and rematches. The host device holds both decks. Play on a trusted network with friends.
+- Included mobile and desktop pairing instructions and an update to offline pack verification for local HTTP addresses. Multiplayer sessions end on disconnect. Solo saves remain separate.
+
 ## 0.8.0 · 2027-01-01
 
 - Made Edison the default across the archive, deck builder and Solo. All 3,675 historical entries are searchable. The 3,632 legal cards follow March 2010 copy limits in saved, generated and resized decks.

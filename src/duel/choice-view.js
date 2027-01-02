@@ -41,7 +41,7 @@ export function choiceVisuals(state, action, {isHidden,archive=new Map()}={}) {
   const result=[...new Set(uids)].map(uid=>{
     const location=locate(state,uid);if(!location)return null;
     const {instance,side,zone,index}=location;
-    const place=`${side===0?'Your':'AI'} ${zoneNames[zone]}${['monsters','spells'].includes(zone)?' '+(index+1):''}`;
+    const place=`${side===0?'Your':state.peer?'Rival':'AI'} ${zoneNames[zone]}${['monsters','spells'].includes(zone)?' '+(index+1):''}`;
     const remembered=state.aiMemory?.[0]?.known?.[uid];
     const revealedHand=zone==='hand'&&state.choice?.side===0&&remembered?.zone==='hand'&&remembered.card.id===instance.card.id;
     const hidden=!revealedHand&&(isHidden?isHidden(uid):side===1&&!instance.public&&!state.revealedUIDs?.includes(uid)&&(['hand','deck','extra'].includes(zone)||!instance.faceUp&&['monsters','spells','field','banished'].includes(zone)));

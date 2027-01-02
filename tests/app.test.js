@@ -69,8 +69,10 @@ test('home, archive detail, named deck, save/reopen, format, and export menus wo
     $('[data-action="close"]').click();
     $('.bottom-nav [data-route="multiplayer"]').click();
     assert.equal(app.state.route, 'multiplayer');
-    assert.equal($('#room-code').disabled, true);
-    assert.equal($('.preview-panel button').disabled, true);
+    assert.equal($('[data-net="host"]').disabled,false);
+    $('[data-net="join"]').click();
+    assert.equal($('#room-code').disabled,false);
+    assert.ok($('#peer-form'));
     $('.bottom-nav [data-route="home"]').click(); $('.launch-card[data-route="solo"]').click();
     assert.equal(app.state.route, 'solo');
     assert.match($('#main').textContent, /[Ss]upported 2010 TCG cards/);
